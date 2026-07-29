@@ -1,0 +1,12 @@
+---
+import DashboardConfig from '@components/Dashboard';
+import EditarProdutoMobile from '@components/EditarProdutoMobile';
+import Layout from '@layouts/Layout.astro';
+---
+
+<Layout>
+	<DashboardConfig client:load>
+        {/* EDITAR PRODUTO */}
+        <EditarProdutoMobile client:load />
+	</DashboardConfig>
+</Layout>

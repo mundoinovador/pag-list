@@ -1,0 +1,12 @@
+---
+import DashboardConfig from '@components/Dashboard';
+import Produtos from '@components/Products';
+import Layout from '@layouts/Layout.astro';
+---
+
+<Layout>
+	<DashboardConfig client:load>
+        {/* PRODUTOS */}
+        <Produtos client:load />
+	</DashboardConfig>
+</Layout>

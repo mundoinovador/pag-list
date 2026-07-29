@@ -1,0 +1,16 @@
+---
+import Layout from "@layouts/Layout.astro";
+import Carrinho from "@components/catalogo/Carrinho";
+
+const lojaId = Astro.params.loja;
+
+if (!lojaId) {
+  return Astro.redirect("/404");
+}
+---
+
+<Layout>
+
+  <Carrinho lojaId={lojaId} client:load />
+
+</Layout>

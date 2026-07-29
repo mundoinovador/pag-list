@@ -1,0 +1,56 @@
+---
+import Layout from "@layouts/Layout.astro";
+import ProdutoDetalhe from "@components/catalogo/ProdutoDetalhe";
+
+import {
+ buscarLojaPorEmail,
+ listarProdutosPublicos
+} from "@lib/products";
+
+
+const { loja,id } = Astro.params;
+
+
+if(!loja || !id){
+ return Astro.redirect("/404");
+}
+
+
+
+const lojaEncontrada =
+await buscarLojaPorEmail(loja);
+
+
+
+if(!lojaEncontrada){
+ return Astro.redirect("/404");
+}
+
+
+
+const produtos =
+await listarProdutosPublicos(
+lojaEncontrada.id
+);
+
+
+
+const produto =
+produtos.find(
+item=>item.id===id
+);
+
+
+
+if(!produto){
+ return Astro.redirect("/404");
+}
+
+---
+
+
+<Layout>
+
+<ProdutoDetalhe produto={produto} loja={lojaEncontrada.nome} lojaId={loja} client:load/>
+
+</Layout>

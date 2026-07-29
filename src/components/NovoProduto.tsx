@@ -1,0 +1,146 @@
+import { useEffect, useState } from "react";
+
+import { salvarProduto } from "@lib/products";
+
+export default function NovoProduto() {
+  const [nome, setNome] = useState("");
+  const [preco, setPreco] = useState("");
+  const [descricao, setDescricao] = useState("");
+  const [imagem, setImagem] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+
+  function handleImagem(event: React.ChangeEvent<HTMLInputElement>) {
+    const arquivo = event.target.files?.[0];
+
+    if (!arquivo) {
+      setImagem(null);
+      setPreview(null);
+      return;
+    }
+
+    setImagem(arquivo);
+    setPreview(URL.createObjectURL(arquivo));
+  }
+
+  useEffect(() => {
+    return () => {
+      if (preview) {
+        URL.revokeObjectURL(preview);
+      }
+    };
+  }, [preview]);
+
+  async function handleSalvar() {
+    try {
+      await salvarProduto({
+        nome,
+        preco,
+        descricao,
+        imagem,
+      });
+
+      setNome("");
+      setPreco("");
+      setDescricao("");
+      setImagem(null);
+      setPreview(null);
+    } catch (error) {
+      console.error(error);
+      alert("Erro ao cadastrar produto.");
+    }
+  }
+
+  return (
+    <section className="card flex flex-col w-full h-[85vh] bg-white border border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
+      <h2 className="text-lg font-semibold mb-2.5">Novo produto</h2>
+
+      <form className="flex flex-col gap-2.5">
+        <label htmlFor="nomeProduto" className="text-[13px] text-slate-600">
+          Nome do produto
+        </label>
+
+        <input
+          id="nomeProduto"
+          value={nome}
+          onChange={(e) => setNome(e.target.value)}
+          placeholder="Ex: Pizza Portuguesa"
+          className="w-full border border-slate-200 rounded-[10px] p-3 text-sm outline-none"
+        />
+
+        <label htmlFor="precoProduto" className="text-[13px] text-slate-600">
+          Preço
+        </label>
+
+        <input
+          id="precoProduto"
+          value={preco}
+          onChange={(e) => setPreco(e.target.value)}
+          placeholder="R$ 0,00"
+          className="w-full border border-slate-200 rounded-[10px] p-3 text-sm outline-none"
+        />
+
+        <label
+          htmlFor="descricaoProduto"
+          className="text-[13px] text-slate-600"
+        >
+          Descrição
+        </label>
+
+        <textarea
+          id="descricaoProduto"
+          value={descricao}
+          onChange={(e) => setDescricao(e.target.value)}
+          placeholder="Descrição do produto"
+          className="w-full min-h-25 resize-y border border-slate-200 rounded-[10px] p-3 text-sm outline-none"
+        />
+
+        <label
+          htmlFor="imagemProduto"
+          className="
+            upload-box
+            w-full
+            h-45
+            max-[600px]:h-37.5
+            border-2
+            border-dashed
+            border-[#ccc]
+            rounded-[15px]
+            flex
+            justify-center
+            items-center
+            bg-[#fafafa]
+            text-[#777]
+            overflow-hidden
+            cursor-pointer
+          "
+        >
+          {preview ? (
+            <img
+              src={preview}
+              alt="Pré-visualização"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <span className="text-base">📷 Clique para adicionar imagem</span>
+          )}
+        </label>
+
+        <input
+          id="imagemProduto"
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={handleImagem}
+        />
+
+        <button
+          type="button"
+          onClick={handleSalvar}
+          className="w-full border border-[#cbced3] rounded-[10px] bg-blue-600 text-white p-3.25 cursor-pointer"
+        >
+          Salvar produto
+        </button>
+      </form>
+    </section>
+  );
+}

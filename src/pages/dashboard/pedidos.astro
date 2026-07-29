@@ -1,0 +1,11 @@
+---
+import DashboardConfig from '@components/Dashboard';
+import Pedidos from '@components/Pedidos';
+import Layout from '@layouts/Layout.astro';
+---
+
+<Layout>
+	<DashboardConfig client:load>
+        <Pedidos />
+	</DashboardConfig>
+</Layout>
