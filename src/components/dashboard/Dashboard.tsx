@@ -7,10 +7,10 @@ import {
   observarLargura,
 } from "@lib/dashboard";
 
-import Produtos from "./Products.tsx";
-import HeaderDashboard from "./HeaderDashboard.tsx";
-import Pedidos from "./Pedidos.tsx";
-import NovoProduto from "./NovoProduto.tsx";
+import Produtos from "./mobile/Products.tsx";
+import HeaderDashboard from "../HeaderDashboard.tsx";
+import Pedidos from "./mobile/Pedidos.tsx";
+import NovoProduto from "./mobile/NovoProduto.tsx";
 import QrCodeCatalogo from "./QrCodeCatalogo.tsx";
 
 export default function DashboardConfig({ children }: { children: ReactNode }) {
@@ -18,10 +18,6 @@ export default function DashboardConfig({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     return observarLargura(setWidth);
-  }, []);
-
-  useEffect(() => {
-    return iniciarDashboard();
   }, []);
 
   async function logoutEvent(): Promise<void> {
@@ -33,6 +29,7 @@ export default function DashboardConfig({ children }: { children: ReactNode }) {
       {isDesktop(width) ? (
         <div className="dashboard max-w-350 mx-auto p-6 max-[600px]:p-3 max-[380px]:p-2">
           <HeaderDashboard logoutEvent={logoutEvent} />
+
           <main className="flex gap-5 items-start max-[850px]:flex-col">
             {/* EDITAR PRODUTO */}
             <NovoProduto />

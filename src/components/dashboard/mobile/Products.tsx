@@ -4,7 +4,7 @@ import { listarProdutos, ouvirProdutos, type Produto } from "@lib/products";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@lib/firebase";
 
-import EditarProdutoDialog from "./EditarProdutoDialog";
+import EditarProdutoDialog from "../EditarProdutoDialog";
 
 interface ProdutosProps {
   atualizar?: number;

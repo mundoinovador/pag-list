@@ -1,0 +1,198 @@
+import { useEffect, useState } from "react";
+
+import { quantidadeCarrinho } from "@lib/carrinho";
+import CategoriaCard from "./CategoriaCard";
+import type { ProdutoType } from "@type/produtoType";
+import CatalogoHeader from "./CatalogoHeader";
+
+interface Props {
+  loja: string;
+  lojaId: string;
+  produtos: ProdutoType[];
+}
+
+export default function CatalogoProdutos({ loja, lojaId, produtos }: Props) {
+  const [quantidade, setQuantidade] = useState(0);
+  const [mostrarAviso, setMostrarAviso] = useState(false);
+  const [timerAviso, setTimerAviso] = useState<number | null>(null);
+
+  useEffect(() => {
+    function atualizarCarrinho() {
+      if (typeof window === "undefined") {
+        return;
+      }
+
+      setQuantidade(quantidadeCarrinho());
+    }
+
+    atualizarCarrinho();
+
+    window.addEventListener("carrinhoAtualizado", atualizarCarrinho);
+
+    return () => {
+      window.removeEventListener("carrinhoAtualizado", atualizarCarrinho);
+    };
+  }, []);
+
+  useEffect(() => {
+    function mostrarProdutoAdicionado() {
+      setMostrarAviso(true);
+
+      if (timerAviso) {
+        clearTimeout(timerAviso);
+      }
+
+      const novoTimer = window.setTimeout(() => {
+        setMostrarAviso(false);
+      }, 3500);
+
+      setTimerAviso(novoTimer);
+    }
+
+    window.addEventListener("produtoAdicionado", mostrarProdutoAdicionado);
+
+    return () => {
+      window.removeEventListener("produtoAdicionado", mostrarProdutoAdicionado);
+
+      if (timerAviso) {
+        clearTimeout(timerAviso);
+      }
+    };
+  }, [timerAviso]);
+
+  return (
+    <main
+      className="
+        min-h-screen
+        bg-[#f8f9fb]
+        px-5
+        pb-16
+      "
+    >
+      <CatalogoHeader lojaId={lojaId} quantidade={quantidade} loja={loja} />
+
+      <div
+        className={`
+          fixed
+          bottom-6
+          left-1/2
+          z-50
+          flex
+          w-[calc(100%-40px)]
+          max-w-md
+          -translate-x-1/2
+          items-center
+          justify-between
+          gap-4
+          rounded-3xl
+          bg-slate-950
+          px-5
+          py-4
+          text-white
+          shadow-[0_20px_60px_rgba(0,0,0,0.25)]
+          transition-all
+          duration-500
+
+          ${
+            mostrarAviso
+              ? "translate-y-0 opacity-100 scale-100"
+              : "pointer-events-none translate-y-10 opacity-0 scale-95"
+          }
+        `}
+      >
+        <div>
+          <p
+            className="
+              text-sm
+              font-semibold
+            "
+          >
+            Produto adicionado
+          </p>
+
+          <span
+            className="
+              text-xs
+              text-slate-300
+            "
+          >
+            {quantidade} item(ns) no carrinho
+          </span>
+        </div>
+
+        <a
+          href={`/catalogo/${lojaId}/carrinho`}
+          className="
+            rounded-xl
+            bg-white
+            px-4
+            py-2
+            text-sm
+            font-medium
+            text-slate-950
+            transition
+            hover:bg-slate-100
+          "
+        >
+          Abrir carrinho
+        </a>
+      </div>
+
+      <div
+        className="
+          mx-auto
+          max-w-7xl
+        "
+      >
+        <section
+          className="
+            mb-12
+            rounded-3xl
+            bg-linear-to-br
+            from-blue-600
+            to-blue-700
+            p-8
+            text-white
+            sm:p-12
+          "
+        >
+          <h2
+            className="
+              max-w-xl
+              text-3xl
+              font-semibold
+              tracking-tight
+              sm:text-5xl
+            "
+          >
+            Encontre produtos incríveis
+          </h2>
+
+          <p
+            className="
+              mt-4
+              max-w-lg
+              text-blue-100
+            "
+          >
+            Escolha seus produtos favoritos e faça seu pedido rapidamente.
+          </p>
+        </section>
+
+        <section
+          id="produtos"
+          className="
+            grid
+            gap-7
+            sm:grid-cols-2
+            lg:grid-cols-3
+          "
+        >
+          {produtos.map((produto) => (
+            <CategoriaCard produto={produto} lojaId={lojaId} />
+          ))}
+        </section>
+      </div>
+    </main>
+  );
+}

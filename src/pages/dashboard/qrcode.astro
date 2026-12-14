@@ -1,11 +1,11 @@
 ---
-import DashboardConfig from '@components/Dashboard';
-import QrCodeCatalogo from '@components/QrCodeCatalogo';
+import DashboardConfig from '@components/dashboard/Dashboard';
+import QrCodeCatalogo from '@components/dashboard/QrCodeCatalogo';
 import Layout from '@layouts/Layout.astro';
 ---
 
 <Layout>
 	<DashboardConfig client:load>
-                <QrCodeCatalogo client:load />
+        <QrCodeCatalogo client:load />
 	</DashboardConfig>
 </Layout>

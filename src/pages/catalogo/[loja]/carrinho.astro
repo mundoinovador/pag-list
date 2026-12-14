@@ -1,6 +1,6 @@
 ---
 import Layout from "@layouts/Layout.astro";
-import Carrinho from "@components/catalogo/Carrinho";
+import Carrinho from "@components/catalogo/public/Carrinho";
 
 const lojaId = Astro.params.loja;
 
@@ -10,7 +10,5 @@ if (!lojaId) {
 ---
 
 <Layout>
-
   <Carrinho lojaId={lojaId} client:load />
-
 </Layout>

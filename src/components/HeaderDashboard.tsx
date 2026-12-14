@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { iniciarDashboard } from "@lib/dashboard";
+import { useEffect, useState, type ReactNode } from "react";
 
 export default function HeaderDashboard({
   logoutEvent,
@@ -6,6 +7,10 @@ export default function HeaderDashboard({
   logoutEvent: () => Promise<void>;
 }): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    return iniciarDashboard();
+  }, []);
 
   return (
     <header

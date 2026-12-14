@@ -86,24 +86,44 @@ export default function QrCodeCatalogo() {
           <canvas ref={canvasRef} className={gerado ? "block" : "hidden"} />
         </div>
 
-        <button
-          type="button"
-          onClick={gerarQRCode}
-          disabled={gerando || !lojaId}
-          className="
-            w-full
-            border
-            border-[#cbced3]
-            rounded-[10px]
-            bg-blue-600
-            text-white
-            p-3.25
-            cursor-pointer
-            disabled:opacity-50
-          "
-        >
-          {gerando ? "Gerando..." : "Gerar QR Code"}
-        </button>
+        <div className="w-full flex flex-col gap-4">
+          <button
+            type="button"
+            onClick={gerarQRCode}
+            disabled={gerando || !lojaId}
+            className="
+              w-full
+              border
+              border-[#cbced3]
+              rounded-[10px]
+              bg-blue-600
+              text-white
+              p-3.25
+              cursor-pointer
+              disabled:opacity-50
+            "
+          >
+            {gerando ? "Gerando..." : "Gerar QR Code"}
+          </button>
+
+          <a
+            href={"/dashboard/preview/" + lojaId}
+            className="
+              w-full
+              border
+              border-[#cbced3]
+              rounded-[10px]
+              bg-blue-600
+              text-center
+              text-white
+              p-3.25
+              cursor-pointer
+              disabled:opacity-50
+            "
+          >
+            Personalizar catalogo
+          </a>
+        </div>
       </div>
     </section>
   );
