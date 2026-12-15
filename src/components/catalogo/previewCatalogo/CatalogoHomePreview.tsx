@@ -1,25 +1,15 @@
 import { useEffect, useState } from "react";
 
 import { quantidadeCarrinho } from "@lib/carrinho";
-import CategoriaCard from "@components/catalogo/public/CategoriaCard";
-
-console.log("CATALOGO ATUALIZADO CARREGADO");
-
-interface Produto {
-  id: string;
-  nome: string;
-  descricao: string;
-  preco: string;
-  imagem: string | null;
-}
+import type { Produto } from "@lib/products";
+import CategoriaCardPreview from "./CategoriaCardPreview";
 
 interface Props {
-  loja: string;
   lojaId: string;
   produtos: Produto[];
 }
 
-export default function CatalogoHomePreview({ loja, lojaId, produtos }: Props) {
+export default function CatalogoHomePreview({ produtos, lojaId }: Props) {
   const [quantidade, setQuantidade] = useState(0);
   const [mostrarAviso, setMostrarAviso] = useState(false);
   const [timerAviso, setTimerAviso] = useState<number | null>(null);
@@ -109,7 +99,7 @@ export default function CatalogoHomePreview({ loja, lojaId, produtos }: Props) {
                 text-slate-950
               "
             >
-              {loja}
+              Nome da loja
             </h1>
 
             <p
@@ -122,8 +112,11 @@ export default function CatalogoHomePreview({ loja, lojaId, produtos }: Props) {
             </p>
           </div>
 
-          <a
-            href={`/catalogo/${lojaId}/carrinho`}
+          <button
+            onClick={() => {
+              localStorage.setItem("previewPage", "carrinho");
+              window.location.reload();
+            }}
             aria-label="Abrir carrinho"
             className="
               flex
@@ -139,6 +132,7 @@ export default function CatalogoHomePreview({ loja, lojaId, produtos }: Props) {
               transition
               hover:bg-slate-800
               active:scale-95
+              cursor-pointer
             "
           >
             🛒
@@ -160,7 +154,7 @@ export default function CatalogoHomePreview({ loja, lojaId, produtos }: Props) {
                 {quantidade}
               </span>
             )}
-          </a>
+          </button>
         </div>
       </header>
 
@@ -282,7 +276,7 @@ export default function CatalogoHomePreview({ loja, lojaId, produtos }: Props) {
           "
         >
           {produtos.map((produto) => (
-            <CategoriaCard lojaId={lojaId} produto={produto} />
+            <CategoriaCardPreview produto={produto} />
           ))}
         </section>
       </div>

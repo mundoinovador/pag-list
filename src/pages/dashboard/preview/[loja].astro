@@ -7,7 +7,6 @@ import {
 } from "@lib/products";
 
 import PreviewCatalogo from "@components/catalogo/previewCatalogo/PreviewCatalogo"
-import CatalogoHomePreview from "@components/catalogo/previewCatalogo/CatalogoHomePreview"
 
 const lojaId = Astro.params.loja;
 console.log("URL RECEBIDA:", lojaId);
@@ -28,12 +27,5 @@ console.log("PRODUTOS:", produtos);
 ---
 
 <Layout>
-    <PreviewCatalogo client:load>
-        <CatalogoHomePreview
-            loja={loja.nome}
-            lojaId={lojaId}
-            produtos={produtos}
-            client:load
-        />
-    </PreviewCatalogo>
+    <PreviewCatalogo produtos={produtos} lojaId={lojaId} client:load />
 </Layout>
