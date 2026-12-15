@@ -8,7 +8,7 @@ import {
   ouvirPedidosCliente,
   obterOuCriarClienteId,
   type PedidoCliente,
-} from "@lib/carrinho";
+} from "@lib/carrinhoPreview";
 
 interface ItemCarrinho {
   id: string;

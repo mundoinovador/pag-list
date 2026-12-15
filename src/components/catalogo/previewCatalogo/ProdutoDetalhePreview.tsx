@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { adicionarAoCarrinho, obterCarrinho } from "@lib/carrinho";
+import { adicionarAoCarrinho, obterCarrinho } from "@lib/carrinhoPreview";
 import type { Produto } from "@lib/products";
 
 interface Props {
@@ -38,6 +38,7 @@ export default function ProdutoDetalhePreview({ produto, lojaId }: Props) {
   return (
     <main
       className="
+        w-full
         min-h-screen
         bg-[#f8f9fb]
         px-5

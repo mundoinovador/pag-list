@@ -19,7 +19,7 @@ export default function HeaderDashboard({
         justify-between
         items-center
         mb-6
-        p-8
+        p-4
         max-[850px]:gap-4
       "
     >

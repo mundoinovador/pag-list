@@ -40,13 +40,22 @@ export default function PreviewCatalogo({
     <div className="flex flex-col">
       <HeaderDashboard logoutEvent={logoutEvent} />
 
-      <div className="flex px-8 gap-24">
-        <div className="w-[60%]">
-          <h2>Preview</h2>
-
+      <div className="flex px-2 gap-2">
+        <div className="w-full flex flex-col">
           <div className="flex gap-4">
+            <a
+              className="flex items-center gap-2 p-2 text-sm border rounded-lg mb-4 cursor-pointer"
+              href="/dashboard"
+            >
+              <img
+                src="https://static.vecteezy.com/system/resources/previews/012/528/164/non_2x/home-icon-house-icon-illustration-perfect-for-all-project-vector.jpg"
+                alt="Seta para esquerda"
+                className="w-6"
+              />
+              Inicio
+            </a>
             <button
-              className="flex items-center gap-2 p-4 border rounded-lg mb-4"
+              className="flex items-center gap-2 p-2 text-sm border rounded-lg mb-4 cursor-pointer"
               onClick={() => {
                 localStorage.setItem("previewPage", "produtos");
                 window.location.reload();
@@ -55,13 +64,12 @@ export default function PreviewCatalogo({
               <img
                 src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS6JglrgonT426jgIHI_O7vdeAJBPfWZ-f70n43BPH-GbvxDqwPnrh1upg&s=10"
                 alt="Seta para esquerda"
-                className="w-10"
+                className="w-6"
               />
               Voltar
             </button>
-
             <a
-              className="flex items-center gap-2 p-4 border rounded-lg mb-4"
+              className="flex items-center gap-2 p-2 text-sm border rounded-lg mb-4"
               href={"/catalogo/" + lojaId}
               target="_blank"
             >
@@ -69,12 +77,12 @@ export default function PreviewCatalogo({
               <img
                 src="https://static.vecteezy.com/ti/vetor-gratis/p1/46027330-curvado-seta-direcao-placa-icone-vetor.jpg"
                 alt="seta pra direita"
-                className="w-10"
+                className="w-6"
               />
             </a>
           </div>
 
-          <div className="flex border rounded">
+          <div className="flex w-full">
             {previewPage == "produtos" ? (
               <CatalogoHomePreview produtos={produtos} lojaId={lojaId} />
             ) : (
@@ -106,10 +114,26 @@ export default function PreviewCatalogo({
           </div>
         </div>
 
-        <div className="w-[50%]">
-          <h2>Alterar propriedades</h2>
+        <div className="sticky top-[30vh] w-[10%] h-[60vh] flex flex-col items-center">
+          <div className="flex flex-col items-center w-full rounded h-full gap-6">
+            <div className="w-18">
+              <img
+                src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbC1s9mmSyc6FSwIwI62BhJnax1VVsC-kf-IZ7P-KkfKpucaKMrrdJdCw&s=10"
+                alt="Paleta de cores em formato circular"
+                className="shadow-lg rounded-[50%] transition-transform duration-200 hover:scale-[1.2] cursor-pointer"
+                title="Alterar Cores"
+              />
+            </div>
 
-          <div className="w-full h-screen border rounded"></div>
+            <div className="w-18">
+              <img
+                src="https://img.icons8.com/ios_filled/1200/lowercase-2.jpg"
+                alt="Duas letras 't' representando mudança de texto"
+                className="shadow-lg rounded-[50%] transition-transform duration-200 hover:scale-[1.2] cursor-pointer"
+                title="Alterar Texto"
+              />
+            </div>
+          </div>
         </div>
       </div>
     </div>
