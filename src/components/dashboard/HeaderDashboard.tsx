@@ -18,9 +18,8 @@ export default function HeaderDashboard({
         flex
         justify-between
         items-center
-        mb-6
-        p-4
-        px-8
+        py-4
+        mb-4
         max-[850px]:gap-4
       "
     >
@@ -170,7 +169,7 @@ export default function HeaderDashboard({
             transition-transform
             hover:scale-[1.1]
 
-            ${menuOpen ? "fixed right-10 top-22" : ""}
+            ${menuOpen ? "fixed right-[3%] top-22" : ""}
           `}
         >
           <span

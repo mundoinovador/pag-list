@@ -1,11 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
-import {
-  iniciarDashboard,
-  isDesktop,
-  logoutDashboard,
-  observarLargura,
-} from "@lib/dashboard";
+import { isDesktop, logoutDashboard, observarLargura } from "@lib/dashboard";
 
 import Produtos from "./mobile/Products.tsx";
 import HeaderDashboard from "./HeaderDashboard.tsx";
@@ -49,36 +44,54 @@ export default function DashboardConfig({
   }
 
   return (
-    <div className="dashboard max-w-350 mx-auto p-6 max-[600px]:p-3 max-[380px]:p-2">
+    <div className="dashboard max-[1500px]:px-[3%] max-w-350 mx-auto max-[600px]:p-3 max-[380px]:p-2 lg:max-w-375">
       {isDesktop(width) ? (
-        <div className="dashboard max-w-350 mx-auto max-[600px]:p-3 max-[380px]:p-2">
+        <>
           <HeaderDashboard logoutEvent={logoutEvent} />
 
           {lojaId ? (
             <>
               {toolsBar === "previewState" ? (
-                <ToolBarPreview lojaId={lojaId} />
+                <>
+                  <ToolBarPreview lojaId={lojaId} />
+
+                  {children}
+                </>
               ) : (
-                <ToolBarDashboard lojaId={lojaId} />
+                <>
+                  <ToolBarDashboard lojaId={lojaId} />
+
+                  <main className="flex gap-5 items-start max-[850px]:flex-col">
+                    {/* EDITAR PRODUTO */}
+                    <NovoProduto />
+
+                    {/* PRODUTOS */}
+                    <Produtos />
+
+                    {/* PEDIDOS */}
+                    <Pedidos />
+                  </main>
+
+                  <QrCodeCatalogo />
+                </>
               )}
             </>
           ) : (
-            <></>
+            <div className="flex justify-center items-center w-full h-screen">
+              <h2 className="mb-4 text-2xl text-gray-400">
+                Loja não encontrada
+              </h2>
+              <button
+                className="border p-4 rounded-lg"
+                onClick={() => {
+                  window.location.reload();
+                }}
+              >
+                Tentar novamente
+              </button>
+            </div>
           )}
-
-          <main className="flex gap-5 items-start max-[850px]:flex-col">
-            {/* EDITAR PRODUTO */}
-            <NovoProduto />
-
-            {/* PRODUTOS */}
-            <Produtos />
-
-            {/* PEDIDOS */}
-            <Pedidos />
-          </main>
-
-          <QrCodeCatalogo />
-        </div>
+        </>
       ) : (
         <>
           <HeaderDashboard logoutEvent={logoutEvent} />

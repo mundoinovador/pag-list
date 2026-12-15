@@ -35,8 +35,8 @@ export default function PreviewCatalogo({
 
   return (
     <div className="flex flex-col">
-      <div className="flex px-2 gap-2">
-        <div className="flex w-full pb-20">
+      <div className="flex px-2 md:px-0 gap-2 md:gap-8">
+        <div className="flex w-full pb-10 mb-20 md:border md:border-gray-300 rounded-2xl">
           {previewPage == "produtos" ? (
             <CatalogoHomePreview produtos={produtos} lojaId={lojaId} />
           ) : (
@@ -67,7 +67,7 @@ export default function PreviewCatalogo({
           )}
         </div>
 
-        <div className="fixed bottom-0 w-full md:sticky md:top-[30vh] md:w-[10%] h-[10vh] md:h-[60vh] flex justify-center md:flex-col items-center">
+        <div className="fixed bottom-0 w-full md:sticky md:top-[30vh] md:w-auto h-[10vh] md:h-[60vh] flex justify-center md:flex-col items-center">
           <div className="shadow-2xl md:shadow-none flex items-center justify-center md:flex-col w-full md:w-auto rounded-t-[5rem] md:border-none border-t-4 h-full gap-8 md:gap-6 bg-white md:bg-transparent">
             <div className="w-14 md:w-18">
               <img
