@@ -20,15 +20,25 @@ export default function HeaderDashboard({
         items-center
         mb-6
         p-4
+        px-8
         max-[850px]:gap-4
       "
     >
-      <div>
-        <h1 className="m-0 text-[20px] font-bold">Painel Administrativo</h1>
+      <div className="flex gap-2 items-center justify-center cursor-pointer transition-shadow duration-300 hover:shadow-lg p-6 px-4 border border-white hover:border-gray-200 rounded-lg">
+        <div className="flex w-16">
+          <img
+            src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTu9q6Tcser4l7DlRay0Ug9UEE_VszwqKMHGovGOUlyjg&s=10"
+            alt=""
+          />
+        </div>
 
-        <p className="text-[14px] text-slate-500">
-          Gerencie produtos e pedidos
-        </p>
+        <div>
+          <h1 className="m-0 text-[20px] font-bold">Painel Administrativo</h1>
+
+          <p className="text-[14px] text-slate-500">
+            Gerencie produtos e pedidos
+          </p>
+        </div>
       </div>
 
       {/* Desktop */}
@@ -160,7 +170,7 @@ export default function HeaderDashboard({
             transition-transform
             hover:scale-[1.1]
 
-            ${menuOpen ? "fixed right-[5%] top-14" : ""}
+            ${menuOpen ? "fixed right-10 top-22" : ""}
           `}
         >
           <span
