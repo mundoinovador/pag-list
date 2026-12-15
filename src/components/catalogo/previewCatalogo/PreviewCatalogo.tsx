@@ -82,7 +82,7 @@ export default function PreviewCatalogo({
             </a>
           </div>
 
-          <div className="flex w-full">
+          <div className="flex w-full pb-20">
             {previewPage == "produtos" ? (
               <CatalogoHomePreview produtos={produtos} lojaId={lojaId} />
             ) : (
@@ -114,9 +114,9 @@ export default function PreviewCatalogo({
           </div>
         </div>
 
-        <div className="sticky top-[30vh] w-[10%] h-[60vh] flex flex-col items-center">
-          <div className="flex flex-col items-center w-full rounded h-full gap-6">
-            <div className="w-18">
+        <div className="fixed bottom-0 w-full md:sticky md:top-[30vh] md:w-[10%] h-[12vh] md:h-[60vh] flex justify-center md:flex-col items-center">
+          <div className="shadow-2xl md:shadow-none flex items-center justify-center md:flex-col w-full md:w-auto rounded-t-[5rem] md:border-none border-t-4 h-full gap-8 md:gap-6 bg-white md:bg-transparent">
+            <div className="w-14 md:w-18">
               <img
                 src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbC1s9mmSyc6FSwIwI62BhJnax1VVsC-kf-IZ7P-KkfKpucaKMrrdJdCw&s=10"
                 alt="Paleta de cores em formato circular"
@@ -125,7 +125,7 @@ export default function PreviewCatalogo({
               />
             </div>
 
-            <div className="w-18">
+            <div className="w-14 md:w-18">
               <img
                 src="https://img.icons8.com/ios_filled/1200/lowercase-2.jpg"
                 alt="Duas letras 't' representando mudança de texto"

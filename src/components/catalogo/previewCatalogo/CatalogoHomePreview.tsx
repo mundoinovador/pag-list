@@ -64,7 +64,6 @@ export default function CatalogoHomePreview({ produtos, lojaId }: Props) {
         min-h-screen
         w-full
         bg-[#f8f9fb]
-        px-5
         pb-16
       "
     >

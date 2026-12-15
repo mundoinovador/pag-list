@@ -10,7 +10,7 @@ export default function HeaderPreview({
       className="
           sticky
           top-0
-          z-20
+          z-5
           mb-10
           border-b
           border-slate-200
