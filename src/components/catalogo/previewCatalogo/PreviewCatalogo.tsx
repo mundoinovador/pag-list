@@ -114,7 +114,7 @@ export default function PreviewCatalogo({
           </div>
         </div>
 
-        <div className="fixed bottom-0 w-full md:sticky md:top-[30vh] md:w-[10%] h-[12vh] md:h-[60vh] flex justify-center md:flex-col items-center">
+        <div className="fixed bottom-0 w-full md:sticky md:top-[30vh] md:w-[10%] h-[10vh] md:h-[60vh] flex justify-center md:flex-col items-center">
           <div className="shadow-2xl md:shadow-none flex items-center justify-center md:flex-col w-full md:w-auto rounded-t-[5rem] md:border-none border-t-4 h-full gap-8 md:gap-6 bg-white md:bg-transparent">
             <div className="w-14 md:w-18">
               <img
