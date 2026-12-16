@@ -106,7 +106,7 @@ export default function QrCodeCatalogo() {
             {gerando ? "Gerando..." : "Gerar QR Code"}
           </button>
 
-          <a
+          {/* <a
             href={"/dashboard/preview/" + lojaId}
             className="
               w-full
@@ -122,7 +122,7 @@ export default function QrCodeCatalogo() {
             "
           >
             Personalizar catalogo
-          </a>
+          </a> */}
         </div>
       </div>
     </section>

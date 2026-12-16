@@ -18,7 +18,7 @@ export default function ToolBarDashboard({
         />
         Inicio
       </a>
-      <a
+      {/* <a
         className="flex items-center gap-2 p-2 text-sm border rounded-lg mb-4 cursor-pointer"
         href={"/dashboard/preview/" + lojaId}
       >
@@ -28,7 +28,7 @@ export default function ToolBarDashboard({
           className="w-6"
         />
         Preview
-      </a>
+      </a> */}
       <a
         className="flex items-center gap-2 p-2 text-sm border rounded-lg mb-4 cursor-pointer"
         href={"/catalogo/" + lojaId}

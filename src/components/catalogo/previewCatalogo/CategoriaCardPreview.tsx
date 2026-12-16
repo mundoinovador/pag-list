@@ -1,19 +1,27 @@
 import type { ProdutoType } from "@type/produtoType";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 export default function CategoriaCardPreview({
   produto,
 }: {
   produto: ProdutoType;
 }): ReactNode {
+  const [selectElement, setSelectElement] = useState<boolean>(false);
+
+  function selectAction() {
+    if (selectElement) {
+      localStorage.setItem("previewPage", "detalhes");
+      window.location.reload();
+    } else {
+      setSelectElement(true);
+    }
+  }
   return (
     <button
       key={produto.id}
-      onClick={() => {
-        localStorage.setItem("previewPage", "detalhes");
-        window.location.reload();
-      }}
-      className="
+      onClick={selectAction}
+      className={`
+                relative
                 group
                 overflow-hidden
                 rounded-lg
@@ -24,9 +32,17 @@ export default function CategoriaCardPreview({
                 duration-300
                 hover:-translate-y-1
                 hover:shadow-xl
-                cursor-pointer
-              "
+                cursor-pointer`}
     >
+      {selectElement ? (
+        <div className="absolute opacity-[0.8] z-1 bg-yellow-500 inset-0 w-full px-[5%] flex items-center justify-center border-15 border-white">
+          <h2 className="underline text-2xl text-white">
+            Clique novamente para abrir
+          </h2>
+        </div>
+      ) : (
+        <></>
+      )}
       <div
         className="
                   aspect-4/3

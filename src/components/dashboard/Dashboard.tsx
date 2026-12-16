@@ -6,7 +6,7 @@ import Produtos from "./mobile/Products.tsx";
 import HeaderDashboard from "./HeaderDashboard.tsx";
 import Pedidos from "./mobile/Pedidos.tsx";
 import NovoProduto from "./mobile/NovoProduto.tsx";
-import QrCodeCatalogo from "./QrCodeCatalogo.tsx";
+import QrCodeCatalogo from "./mobile/QrCodeCatalogo.tsx";
 import { observarUsuario } from "@lib/auth.ts";
 import { limparNomePasta } from "@lib/utils.ts";
 import ToolBarDashboard from "./ToolBarDashboard.tsx";

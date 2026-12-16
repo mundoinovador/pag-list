@@ -5,6 +5,7 @@ import CarrinhoPreview from "./CarrinhoPreview";
 import ProdutoDetalhePreview from "./ProdutoDetalhePreview";
 import ToolsPropertyIcon from "./tools/ToolsPropertyIcon";
 import PopupCores from "./tools/PopupCores";
+import PopupTextos from "./tools/PopupTextos";
 
 export default function PreviewCatalogo({
   produtos,
@@ -67,6 +68,40 @@ export default function PreviewCatalogo({
       </div>
 
       <div className="fixed bottom-0 w-full md:w-auto md:sticky md:top-[20vh] h-[10vh] md:h-[60vh] flex justify-start items-center md:gap-10">
+        {toolsSelected === "cores" ? (
+          <div className="hidden" style={{ ...propertyRight }}>
+            <div className="flex flex-col items-end gap-4">
+              <button
+                onClick={() => setPropertyRight({})}
+                className="border rounded-[50%] w-14 h-14 shadow-lg cursor-pointer transition-all duration-300 hover:scale-[1.05] hover:font-semibold hover:border-gray-300"
+              >
+                X
+              </button>
+
+              <PopupCores />
+            </div>
+          </div>
+        ) : (
+          <></>
+        )}
+
+        {toolsSelected === "textos" ? (
+          <div className="hidden" style={{ ...propertyRight }}>
+            <div className="flex flex-col items-end gap-4">
+              <button
+                onClick={() => setPropertyRight({})}
+                className="border rounded-[50%] w-14 h-14 shadow-lg cursor-pointer transition-all duration-300 hover:scale-[1.05] hover:font-semibold hover:border-gray-300"
+              >
+                X
+              </button>
+
+              <PopupTextos />
+            </div>
+          </div>
+        ) : (
+          <></>
+        )}
+
         <div className="shadow-2xl md:shadow-none flex items-center justify-center md:flex-col md:items-start w-full rounded-t-[5rem] md:border-none border-t-4 h-full gap-8 md:gap-6 bg-white md:bg-transparent md:w-fit">
           <ToolsPropertyIcon
             imageSource="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbC1s9mmSyc6FSwIwI62BhJnax1VVsC-kf-IZ7P-KkfKpucaKMrrdJdCw&s=10"
@@ -84,23 +119,6 @@ export default function PreviewCatalogo({
             toolSelect={setToolsSelected}
           />
         </div>
-
-        {toolsSelected === "cores" ? (
-          <div className="hidden" style={{ ...propertyRight }}>
-            <div className="flex flex-col gap-4">
-              <button
-                onClick={() => setPropertyRight({})}
-                className="border rounded-[50%] w-14 h-14 shadow-lg cursor-pointer transition-all duration-300 hover:scale-[1.05] hover:font-semibold hover:border-gray-300"
-              >
-                X
-              </button>
-
-              <PopupCores />
-            </div>
-          </div>
-        ) : (
-          <></>
-        )}
       </div>
     </div>
   );
