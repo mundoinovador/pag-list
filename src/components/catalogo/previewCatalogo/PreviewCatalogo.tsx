@@ -1,11 +1,10 @@
-import HeaderDashboard from "@components/dashboard/HeaderDashboard";
 import CatalogoHomePreview from "@components/catalogo/previewCatalogo/CatalogoHomePreview";
-import { logoutDashboard } from "@lib/dashboard";
 import type { Produto } from "@lib/products";
 import { useEffect, useState, type ReactNode } from "react";
 import CarrinhoPreview from "./CarrinhoPreview";
 import ProdutoDetalhePreview from "./ProdutoDetalhePreview";
-import type { transform } from "astro:schema";
+import ToolsPropertyIcon from "./tools/ToolsPropertyIcon";
+import PopupCores from "./tools/PopupCores";
 
 export default function PreviewCatalogo({
   produtos,
@@ -16,12 +15,11 @@ export default function PreviewCatalogo({
 }): ReactNode {
   const [previewPage, setPreviewPage] = useState<string>();
   const [propertyRight, setPropertyRight] = useState<object>({});
+  const [toolsSelected, setToolsSelected] = useState<string>("");
 
   useEffect(() => {
     try {
       const previewLocal = String(localStorage.getItem("previewPage"));
-
-      console.log("Aqui,", previewLocal);
 
       if (previewLocal && previewLocal != "null") {
         setPreviewPage(previewLocal);
@@ -70,48 +68,39 @@ export default function PreviewCatalogo({
 
       <div className="fixed bottom-0 w-full md:w-auto md:sticky md:top-[20vh] h-[10vh] md:h-[60vh] flex justify-start items-center md:gap-10">
         <div className="shadow-2xl md:shadow-none flex items-center justify-center md:flex-col md:items-start w-full rounded-t-[5rem] md:border-none border-t-4 h-full gap-8 md:gap-6 bg-white md:bg-transparent md:w-fit">
-          <div className="w-14">
-            <img
-              onClick={() =>
-                setPropertyRight({
-                  display: "flex",
-                })
-              }
-              src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbC1s9mmSyc6FSwIwI62BhJnax1VVsC-kf-IZ7P-KkfKpucaKMrrdJdCw&s=10"
-              alt="Paleta de cores em formato circular"
-              className="w-14 shadow-lg rounded-[50%] transition-transform duration-200 hover:scale-[1.2] cursor-pointer"
-              title="Alterar Cores"
-            />
-          </div>
+          <ToolsPropertyIcon
+            imageSource="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRbC1s9mmSyc6FSwIwI62BhJnax1VVsC-kf-IZ7P-KkfKpucaKMrrdJdCw&s=10"
+            altImage="Paleta de cores em formato circular"
+            titleAction="cores"
+            setPropertyRight={setPropertyRight}
+            toolSelect={setToolsSelected}
+          />
 
-          <div className="w-14">
-            <img
-              src="https://img.icons8.com/ios_filled/1200/lowercase-2.jpg"
-              alt="Duas letras 't' representando mudança de texto"
-              className="w-14 shadow-lg rounded-[50%] transition-transform duration-200 hover:scale-[1.2] cursor-pointer"
-              title="Alterar Texto"
-            />
-          </div>
+          <ToolsPropertyIcon
+            imageSource="https://img.icons8.com/ios_filled/1200/lowercase-2.jpg"
+            altImage="Duas letras 't' representando mudança de texto"
+            titleAction="textos"
+            setPropertyRight={setPropertyRight}
+            toolSelect={setToolsSelected}
+          />
         </div>
 
-        <div className="hidden" style={{ ...propertyRight }}>
-          <div className="flex flex-col gap-4">
-            <button
-              onClick={() => setPropertyRight({})}
-              className="border rounded-[50%] w-14 h-14 shadow-lg cursor-pointer transition-all duration-300 hover:scale-[1.05] hover:font-semibold hover:border-gray-300"
-            >
-              X
-            </button>
+        {toolsSelected === "cores" ? (
+          <div className="hidden" style={{ ...propertyRight }}>
+            <div className="flex flex-col gap-4">
+              <button
+                onClick={() => setPropertyRight({})}
+                className="border rounded-[50%] w-14 h-14 shadow-lg cursor-pointer transition-all duration-300 hover:scale-[1.05] hover:font-semibold hover:border-gray-300"
+              >
+                X
+              </button>
 
-            <div className="flex flex-col w-[30vw] border border-gray-300 rounded-lg h-[70vh] p-8 shadow-lg">
-              <h2 className="text-2xl">Cores</h2>
-
-              <form className="">
-                <input type="text" />
-              </form>
+              <PopupCores />
             </div>
           </div>
-        </div>
+        ) : (
+          <></>
+        )}
       </div>
     </div>
   );
