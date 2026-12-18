@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-
-import { listarProdutos, ouvirProdutos, type Produto } from "@lib/products";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@lib/firebase";
-
+import {
+  alternarOcultoProduto,
+  listarProdutos,
+  type Produto,
+} from "@lib/products";
 import EditarProdutoDialog from "../EditarProdutoDialog";
 
 interface ProdutosProps {
@@ -13,17 +15,13 @@ interface ProdutosProps {
 export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [carregando, setCarregando] = useState(true);
-
   const [produtoSelecionado, setProdutoSelecionado] = useState<Produto | null>(
     null,
   );
-
   const [dialogAberto, setDialogAberto] = useState(false);
 
-  async function carregarProdutos() {
-    const user = auth.currentUser;
-
-    if (!user) {
+  async function carregarProdutos(uid = auth.currentUser?.uid): Promise<void> {
+    if (!uid) {
       setProdutos([]);
       setCarregando(false);
       return;
@@ -31,9 +29,7 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
 
     try {
       setCarregando(true);
-
-      const resultado = await listarProdutos(user.uid);
-
+      const resultado = await listarProdutos(uid);
       setProdutos(resultado);
     } catch (error) {
       console.error("Erro ao carregar produtos:", error);
@@ -43,18 +39,8 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
   }
 
   useEffect(() => {
-    const cancelar = ouvirProdutos((lista) => {
-      setProdutos(lista);
-    });
-
-    return () => {
-      cancelar();
-    };
-  }, []);
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, () => {
-      carregarProdutos();
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      void carregarProdutos(user?.uid);
     });
 
     return () => unsubscribe();
@@ -62,14 +48,32 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
 
   useEffect(() => {
     if (atualizar > 0) {
-      carregarProdutos();
+      void carregarProdutos();
     }
   }, [atualizar]);
 
-  function handleEditar(produto: Produto) {
+  async function handleAlternarOculto(
+    event: React.MouseEvent<HTMLButtonElement>,
+    produto: Produto,
+  ): Promise<void> {
+    event.stopPropagation();
+    const proximoEstado = !produto.oculto;
+
+    try {
+      await alternarOcultoProduto(produto.id, proximoEstado);
+      setProdutos((prev) =>
+        prev.map((item) =>
+          item.id === produto.id ? { ...item, oculto: proximoEstado } : item,
+        ),
+      );
+    } catch (error) {
+      console.error("Erro ao alterar visibilidade:", error);
+    }
+  }
+
+  function handleEditar(produto: Produto): void {
     if (window.innerWidth <= 601) {
       window.location.href = `/dashboard/editar-produto?id=${produto.id}`;
-
       return;
     }
 
@@ -81,7 +85,6 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
     <section className="card flex flex-col w-full h-[85vh] bg-white md:border md:border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
       <div className="card-header flex flex-col mb-4">
         <h2 className="text-lg font-semibold mb-2.5">Produtos</h2>
-
         <span className="counter w-fit rounded-full bg-slate-100 text-slate-500 text-xs px-2.5 py-1.25">
           {produtos.length} itens
         </span>
@@ -98,7 +101,6 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
           <div className="order flex justify-between items-center gap-4 border border-[#cbced3] rounded-xl p-3.5 w-full max-[380px]:flex-col max-[380px]:items-start">
             <div className="desc-order flex flex-col gap-[0.4rem] min-w-0 overflow-hidden">
               <strong>Nenhum produto cadastrado</strong>
-
               <small>Adicione um produto para começar.</small>
             </div>
           </div>
@@ -109,7 +111,7 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
             <div
               key={produto.id}
               onClick={() => handleEditar(produto)}
-              className="
+              className={`
                 order
                 flex
                 justify-between
@@ -123,11 +125,11 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
                 cursor-pointer
                 hover:bg-slate-50
                 transition-colors
-              "
+                ${produto.oculto ? "opacity-60" : ""}
+              `}
             >
               <div className="desc-order flex flex-col gap-[0.4rem] min-w-0 overflow-hidden">
                 <strong>{produto.nome}</strong>
-
                 <small>
                   {Number(produto.preco).toLocaleString("pt-BR", {
                     style: "currency",
@@ -135,6 +137,14 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
                   })}
                 </small>
               </div>
+
+              <button
+                type="button"
+                onClick={(event) => void handleAlternarOculto(event, produto)}
+                className="shrink-0 rounded-lg border border-[#cbced3] px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                {produto.oculto ? "Mostrar" : "Ocultar"}
+              </button>
             </div>
           ))}
       </div>
@@ -146,7 +156,7 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
           setDialogAberto(false);
           setProdutoSelecionado(null);
         }}
-        atualizarLista={carregarProdutos}
+        atualizarLista={() => void carregarProdutos()}
       />
     </section>
   );

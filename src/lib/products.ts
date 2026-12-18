@@ -1,22 +1,19 @@
 import {
+  addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   query,
-  where,
-  addDoc,
-  deleteDoc,
   serverTimestamp,
-  updateDoc,
-  onSnapshot,
   setDoc,
+  updateDoc,
+  where,
+  type DocumentData,
 } from "firebase/firestore";
-
-import { db } from "@lib/firebase";
-import { auth } from "@lib/firebase";
+import { auth, db } from "@lib/firebase";
 import { enviarImagem } from "./cloudinary";
-import type { Unsubscribe } from "firebase/auth";
 
 export interface Produto {
   id: string;
@@ -24,30 +21,13 @@ export interface Produto {
   preco: string;
   descricao: string;
   imagem: string | null;
+  oculto?: boolean;
 }
 
-export async function listarProdutos(uid: string): Promise<Produto[]> {
-  const user = auth.currentUser;
-
-  if (!user) {
-    return [];
-  }
-
-  const snapshot = await getDocs(
-    collection(db, "clientes", user.uid, "produtos"),
-  );
-
-  return snapshot.docs.map((doc) => {
-    const data = doc.data();
-
-    return {
-      id: doc.id,
-      nome: data.nome,
-      preco: data.preco,
-      descricao: data.descricao,
-      imagem: data.imagem ?? null,
-    };
-  });
+export interface Loja {
+  id: string;
+  nome: string;
+  email: string;
 }
 
 interface NovoProduto {
@@ -55,31 +35,6 @@ interface NovoProduto {
   preco: string;
   descricao: string;
   imagem: File | null;
-}
-
-export async function salvarProduto({
-  nome,
-  preco,
-  descricao,
-  imagem,
-}: NovoProduto): Promise<void> {
-  if (!auth.currentUser) {
-    throw new Error("Usuário não autenticado.");
-  }
-
-  const clienteUID = auth.currentUser.uid;
-
-  const urlImagem = imagem ? await enviarImagem(imagem) : null;
-
-  await addDoc(collection(db, "clientes", clienteUID, "produtos"), {
-    nome,
-    preco,
-    descricao,
-    imagem: urlImagem,
-    criadoPor: clienteUID,
-    email: auth.currentUser.email,
-    criadoEm: serverTimestamp(),
-  });
 }
 
 interface AtualizarProduto {
@@ -90,43 +45,66 @@ interface AtualizarProduto {
   imagem?: File | null;
 }
 
-export async function atualizarImagemPerfilLoja({
-  imagem,
-  lojaId,
-}: {
-  imagem: File;
-  lojaId: string;
-}) {
+// --- Helpers internos ---
+
+function exigirUsuarioLogado() {
   const user = auth.currentUser;
+  if (!user) throw new Error("Usuário não autenticado.");
+  return user;
+}
 
-  if (!user) {
-    throw new Error("Usuário não autenticado.");
-  }
+function refProdutosCliente(clienteId: string) {
+  return collection(db, "clientes", clienteId, "produtos");
+}
 
-  if (!lojaId) {
-    throw new Error("ID da loja não informado.");
-  }
+function mapearProduto(id: string, data: DocumentData): Produto {
+  return {
+    id,
+    nome: data.nome ?? "",
+    preco: data.preco ?? "",
+    descricao: data.descricao ?? "",
+    imagem: data.imagem ?? null,
+    oculto: Boolean(data.oculto),
+  };
+}
 
-  if (!imagem) {
-    throw new Error("Nenhuma imagem selecionada.");
-  }
+// --- Produtos (painel interno) ---
 
-  // Documento de perfil geral dentro da loja identificada por lojaId
-  const referencia = doc(db, "lojas", lojaId, "perfil", "geral");
+export async function listarProdutos(uid?: string): Promise<Produto[]> {
+  const alvoId = uid ?? auth.currentUser?.uid;
+  if (!alvoId) return [];
 
-  const urlImagem = await enviarImagem(imagem);
+  const snapshot = await getDocs(refProdutosCliente(alvoId));
+  return snapshot.docs.map((item) => mapearProduto(item.id, item.data()));
+}
 
-  await setDoc(
-    referencia,
-    {
-      imagem: urlImagem,
-      atualizadoEm: serverTimestamp(),
-      atualizadoPor: user.uid,
-    },
-    { merge: true },
-  );
+export async function buscarProdutoPorId(
+  produtoId: string,
+): Promise<Produto | null> {
+  const user = exigirUsuarioLogado();
+  const snap = await getDoc(doc(refProdutosCliente(user.uid), produtoId));
+  return snap.exists() ? mapearProduto(snap.id, snap.data()) : null;
+}
 
-  return urlImagem;
+export async function salvarProduto({
+  nome,
+  preco,
+  descricao,
+  imagem,
+}: NovoProduto): Promise<void> {
+  const user = exigirUsuarioLogado();
+  const urlImagem = imagem ? await enviarImagem(imagem) : null;
+
+  await addDoc(refProdutosCliente(user.uid), {
+    nome,
+    preco,
+    descricao,
+    imagem: urlImagem,
+    oculto: false,
+    criadoPor: user.uid,
+    email: user.email,
+    criadoEm: serverTimestamp(),
+  });
 }
 
 export async function atualizarProduto({
@@ -135,112 +113,56 @@ export async function atualizarProduto({
   preco,
   descricao,
   imagem,
-}: AtualizarProduto) {
-  const user = auth.currentUser;
+}: AtualizarProduto): Promise<void> {
+  const user = exigirUsuarioLogado();
+  const ref = doc(refProdutosCliente(user.uid), produtoId);
+  const atual = await getDoc(ref);
 
-  if (!user) {
-    throw new Error("Usuário não autenticado.");
-  }
-
-  const referencia = doc(db, "clientes", user.uid, "produtos", produtoId);
-
-  const atual = await getDoc(referencia);
-
-  if (!atual.exists()) {
-    throw new Error("Produto não encontrado.");
-  }
+  if (!atual.exists()) throw new Error("Produto não encontrado.");
 
   const antigo = atual.data();
+  const alteracoes: Record<string, unknown> = {};
 
-  const alteracoes: any = {};
+  if (antigo.nome !== nome) alteracoes.nome = nome;
+  if (antigo.preco !== preco) alteracoes.preco = preco;
+  if (antigo.descricao !== descricao) alteracoes.descricao = descricao;
+  if (imagem) alteracoes.imagem = await enviarImagem(imagem);
 
-  if (antigo.nome !== nome) {
-    alteracoes.nome = nome;
-  }
-
-  if (antigo.preco !== preco) {
-    alteracoes.preco = preco;
-  }
-
-  if (antigo.descricao !== descricao) {
-    alteracoes.descricao = descricao;
-  }
-
-  if (imagem) {
-    alteracoes.imagem = await enviarImagem(imagem);
-  }
-
-  if (Object.keys(alteracoes).length === 0) {
-    return;
-  }
+  if (Object.keys(alteracoes).length === 0) return;
 
   alteracoes.atualizadoEm = serverTimestamp();
-
-  await updateDoc(referencia, alteracoes);
+  await updateDoc(ref, alteracoes);
 }
 
-export async function excluirProduto(produtoId: string) {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw new Error("Usuário não autenticado.");
-  }
-
-  await deleteDoc(doc(db, "clientes", user.uid, "produtos", produtoId));
-}
-
-export async function buscarProdutoPorId(
+export async function alternarOcultoProduto(
   produtoId: string,
-): Promise<Produto | null> {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw new Error("Usuário não autenticado.");
-  }
-
-  const referencia = doc(db, "clientes", user.uid, "produtos", produtoId);
-
-  const snapshot = await getDoc(referencia);
-
-  if (!snapshot.exists()) {
-    return null;
-  }
-
-  const data = snapshot.data();
-
-  return {
-    id: snapshot.id,
-    nome: data.nome,
-    preco: data.preco,
-    descricao: data.descricao,
-    imagem: data.imagem ?? null,
-  };
+  oculto: boolean,
+): Promise<void> {
+  const user = exigirUsuarioLogado();
+  await updateDoc(doc(refProdutosCliente(user.uid), produtoId), {
+    oculto,
+    atualizadoEm: serverTimestamp(),
+  });
 }
 
-export interface Loja {
-  id: string;
-  nome: string;
-  email: string;
+export async function excluirProduto(produtoId: string): Promise<void> {
+  const user = exigirUsuarioLogado();
+  await deleteDoc(doc(refProdutosCliente(user.uid), produtoId));
 }
+
+// --- Catálogo público ---
 
 export async function buscarLojaPorEmail(
   emailFormatado: string,
 ): Promise<Loja | null> {
-  const clientesRef = collection(db, "clientes");
-
   const consulta = query(
-    clientesRef,
+    collection(db, "clientes"),
     where("emailFormatado", "==", emailFormatado),
   );
-
   const snapshot = await getDocs(consulta);
-
-  if (snapshot.empty) {
-    return null;
-  }
+  if (snapshot.empty) return null;
 
   const cliente = snapshot.docs[0];
-
   const data = cliente.data();
 
   return {
@@ -253,80 +175,51 @@ export async function buscarLojaPorEmail(
 export async function listarProdutosPublicos(
   clienteId: string,
 ): Promise<Produto[]> {
-  const referencia = collection(db, "clientes", clienteId, "produtos");
-
-  const snapshot = await getDocs(referencia);
-
-  return snapshot.docs.map((doc) => {
-    const data = doc.data();
-
-    return {
-      id: doc.id,
-      nome: data.nome,
-      preco: data.preco,
-      descricao: data.descricao,
-      imagem: data.imagem ?? null,
-    };
-  });
+  const snapshot = await getDocs(refProdutosCliente(clienteId));
+  return snapshot.docs
+    .map((item) => mapearProduto(item.id, item.data()))
+    .filter((produto) => !produto.oculto);
 }
 
 export async function buscarProdutoPublicoPorId(
   clienteId: string,
   produtoId: string,
 ): Promise<Produto | null> {
-  const referencia = doc(db, "clientes", clienteId, "produtos", produtoId);
+  const snap = await getDoc(doc(refProdutosCliente(clienteId), produtoId));
+  if (!snap.exists()) return null;
 
-  const snapshot = await getDoc(referencia);
-
-  if (!snapshot.exists()) {
-    return null;
-  }
-
-  const data = snapshot.data();
-
-  return {
-    id: snapshot.id,
-    nome: data.nome,
-    preco: data.preco,
-    descricao: data.descricao,
-    imagem: data.imagem ?? null,
-  };
+  const produto = mapearProduto(snap.id, snap.data());
+  return produto.oculto ? null : produto;
 }
 
-export function ouvirProdutos(
-  callback: (produtos: Produto[]) => void,
-): Unsubscribe {
-  const user = auth.currentUser;
+// --- Perfil da loja ---
+export async function atualizarImagemPerfilLoja({
+  imagem,
+  lojaId,
+}: {
+  imagem: File;
+  lojaId: string;
+}): Promise<string> {
+  const user = exigirUsuarioLogado();
+  if (!lojaId) throw new Error("ID da loja não informado.");
+  if (!imagem) throw new Error("Nenhuma imagem selecionada.");
 
-  if (!user) {
-    callback([]);
-
-    return () => {};
+  const urlImagem = await enviarImagem(imagem);
+  if (!urlImagem) {
+    throw new Error("Falha ao enviar imagem de perfil.");
   }
 
-  const referencia = collection(db, "clientes", user.uid, "produtos");
+  const ref = doc(db, "lojas", lojaId, "perfil", "geral");
 
-  return onSnapshot(
-    referencia,
-    (snapshot) => {
-      const produtos: Produto[] = snapshot.docs.map((docSnap) => {
-        const data = docSnap.data();
-
-        return {
-          id: docSnap.id,
-          nome: data.nome ?? "",
-          preco: data.preco ?? "",
-          descricao: data.descricao ?? "",
-          imagem: data.imagem ?? null,
-        };
-      });
-
-      callback(produtos);
+  await setDoc(
+    ref,
+    {
+      imagem: urlImagem,
+      atualizadoEm: serverTimestamp(),
+      atualizadoPor: user.uid,
     },
-    (erro) => {
-      console.error("Erro ouvindo produtos:", erro);
-
-      callback([]);
-    },
+    { merge: true },
   );
+
+  return urlImagem;
 }
