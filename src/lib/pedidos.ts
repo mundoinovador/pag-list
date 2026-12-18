@@ -67,7 +67,7 @@ function normalizarStatus(valor: unknown): Pedido["status"] {
   return "novo";
 }
 
-export function ouvirPedidosLoja(
+export function ouvirPedidos(
   lojaId: string,
   callback: (pedidos: Pedido[]) => void,
 ): Unsubscribe {
@@ -112,8 +112,6 @@ export function ouvirPedidosLoja(
     },
   );
 }
-
-export const ouvirPedidos = ouvirPedidosLoja;
 
 export async function atualizarStatusPedido(lojaId: string, pedido: Pedido) {
   if (!lojaId || !pedido.id) {

@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   updateDoc,
   onSnapshot,
+  setDoc,
 } from "firebase/firestore";
 
 import { db } from "@lib/firebase";
@@ -87,6 +88,45 @@ interface AtualizarProduto {
   preco: string;
   descricao: string;
   imagem?: File | null;
+}
+
+export async function atualizarImagemPerfilLoja({
+  imagem,
+  lojaId,
+}: {
+  imagem: File;
+  lojaId: string;
+}) {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error("Usuário não autenticado.");
+  }
+
+  if (!lojaId) {
+    throw new Error("ID da loja não informado.");
+  }
+
+  if (!imagem) {
+    throw new Error("Nenhuma imagem selecionada.");
+  }
+
+  // Documento de perfil geral dentro da loja identificada por lojaId
+  const referencia = doc(db, "lojas", lojaId, "perfil", "geral");
+
+  const urlImagem = await enviarImagem(imagem);
+
+  await setDoc(
+    referencia,
+    {
+      imagem: urlImagem,
+      atualizadoEm: serverTimestamp(),
+      atualizadoPor: user.uid,
+    },
+    { merge: true },
+  );
+
+  return urlImagem;
 }
 
 export async function atualizarProduto({

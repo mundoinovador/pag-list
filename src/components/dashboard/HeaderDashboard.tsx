@@ -1,5 +1,7 @@
 import { iniciarDashboard } from "@lib/dashboard";
 import { useEffect, useState, type ReactNode } from "react";
+import ProfileOpt, { PHOTO_PROFILE_EVENT } from "./ProfileOpt";
+import { buscarFotoPerfilCliente, observarUsuario } from "@lib/auth";
 
 export default function HeaderDashboard({
   logoutEvent,
@@ -7,9 +9,61 @@ export default function HeaderDashboard({
   logoutEvent: () => Promise<void>;
 }): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [photoProfile, setPhotoProfile] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string>("");
 
   useEffect(() => {
-    return iniciarDashboard();
+    const cleanupDashboard = iniciarDashboard();
+
+    const cached = localStorage.getItem("photoProfile");
+    if (cached) {
+      setPhotoProfile(cached);
+    }
+
+    const onCustomUpdate = () => {
+      const updated = localStorage.getItem("photoProfile");
+      setPhotoProfile(updated);
+    };
+
+    window.addEventListener(PHOTO_PROFILE_EVENT, onCustomUpdate);
+
+    const unsubscribeAuth = observarUsuario(async (user) => {
+      if (!user) {
+        localStorage.removeItem("photoProfile");
+        setPhotoProfile(null);
+        return;
+      }
+
+      if (user?.email) {
+        setUserEmail(user.email);
+      }
+
+      const localPhoto = localStorage.getItem("photoProfile");
+      if (localPhoto) {
+        setPhotoProfile(localPhoto);
+        return;
+      }
+
+      try {
+        const fotoBanco = await buscarFotoPerfilCliente(user.uid);
+
+        if (fotoBanco) {
+          localStorage.setItem("photoProfile", fotoBanco);
+          setPhotoProfile(fotoBanco);
+        } else {
+          setPhotoProfile(null);
+        }
+      } catch (error) {
+        console.error("Erro ao buscar foto no banco:", error);
+        setPhotoProfile(null);
+      }
+    });
+
+    return () => {
+      cleanupDashboard?.();
+      unsubscribeAuth();
+      window.removeEventListener(PHOTO_PROFILE_EVENT, onCustomUpdate);
+    };
   }, []);
 
   return (
@@ -23,22 +77,27 @@ export default function HeaderDashboard({
         max-[850px]:gap-4
       "
     >
-      <div className="flex gap-2 items-center justify-center cursor-pointer transition-shadow duration-300 hover:shadow-lg p-6 px-4 border border-white hover:border-gray-200 rounded-lg">
-        <div className="flex w-16">
-          <img
-            src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTu9q6Tcser4l7DlRay0Ug9UEE_VszwqKMHGovGOUlyjg&s=10"
-            alt=""
-          />
-        </div>
+      <ProfileOpt onPhotoChange={setPhotoProfile}>
+        <div className="flex gap-4 items-center justify-center cursor-pointer transition-shadow duration-300 hover:shadow-lg p-6 px-4 border border-white hover:border-gray-200 rounded-lg">
+          <div className="flex w-16 h-16 rounded-full overflow-hidden items-center justify-center bg-gray-100">
+            {photoProfile ? (
+              <img
+                src={photoProfile}
+                alt="Foto de perfil"
+                className="w-full h-full object-cover"
+              />
+            ) : null}
+          </div>
 
-        <div>
-          <h1 className="m-0 text-[20px] font-bold">Painel Administrativo</h1>
+          <div className="text-left flex flex-col">
+            <h1 className="m-0 text-[20px] font-bold">Painel Administrativo</h1>
 
-          <p className="text-[14px] text-slate-500">
-            Gerencie produtos e pedidos
-          </p>
+            <p className="text-[14px] text-slate-500">
+              {userEmail ? userEmail : "Gerencie produtos e pedidos"}
+            </p>
+          </div>
         </div>
-      </div>
+      </ProfileOpt>
 
       {/* Desktop */}
       <div
@@ -50,8 +109,6 @@ export default function HeaderDashboard({
           max-[600px]:hidden
         "
       >
-        <p id="authStatus" className="m-0"></p>
-
         <button
           onClick={logoutEvent}
           className="

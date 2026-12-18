@@ -58,3 +58,23 @@ export async function criarPerfilCliente(user: User) {
     criadoEm: serverTimestamp(),
   });
 }
+
+export async function buscarFotoPerfilCliente(
+  uid: string,
+): Promise<string | null> {
+  const referencia = doc(db, "clientes", uid);
+  const snap = await getDoc(referencia);
+
+  if (!snap.exists()) return null;
+
+  const foto = snap.data()?.foto;
+  return typeof foto === "string" && foto.length > 0 ? foto : null;
+}
+
+export async function salvarFotoPerfilCliente(
+  uid: string,
+  fotoUrl: string | null,
+): Promise<void> {
+  const referencia = doc(db, "clientes", uid);
+  await setDoc(referencia, { foto: fotoUrl }, { merge: true });
+}

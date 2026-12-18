@@ -40,5 +40,7 @@ export async function enviarImagem(
     throw new Error("Erro ao enviar imagem");
   }
 
+  console.log(dados.secure_url);
+
   return dados.secure_url;
 }
