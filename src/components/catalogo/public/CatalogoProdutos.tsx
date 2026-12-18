@@ -1,6 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { quantidadeCarrinho } from "@lib/carrinho";
+import {
+  CATALOGO_PADRAO,
+  lerCacheCatalogo,
+  obterClassesGridCatalogo,
+  obterEstilosCatalogo,
+  ouvirConfigCatalogo,
+  type CatalogoConfigData,
+} from "@lib/catalogo";
 import CategoriaCard from "./CategoriaCard";
 import type { ProdutoType } from "@type/produtoType";
 import CatalogoHeader from "./CatalogoHeader";
@@ -9,12 +17,21 @@ interface Props {
   loja: string;
   lojaId: string;
   produtos: ProdutoType[];
+  configInicial?: CatalogoConfigData;
 }
 
-export default function CatalogoProdutos({ loja, lojaId, produtos }: Props) {
+export default function CatalogoProdutos({
+  loja,
+  lojaId,
+  produtos,
+  configInicial,
+}: Props) {
   const [quantidade, setQuantidade] = useState(0);
   const [mostrarAviso, setMostrarAviso] = useState(false);
-  const [timerAviso, setTimerAviso] = useState<number | null>(null);
+  const [config, setConfig] = useState<CatalogoConfigData>(
+    () => configInicial ?? lerCacheCatalogo(lojaId) ?? { ...CATALOGO_PADRAO },
+  );
+  const timerAvisoRef = useRef<number | null>(null);
 
   useEffect(() => {
     function atualizarCarrinho() {
@@ -26,7 +43,6 @@ export default function CatalogoProdutos({ loja, lojaId, produtos }: Props) {
     }
 
     atualizarCarrinho();
-
     window.addEventListener("carrinhoAtualizado", atualizarCarrinho);
 
     return () => {
@@ -38,15 +54,14 @@ export default function CatalogoProdutos({ loja, lojaId, produtos }: Props) {
     function mostrarProdutoAdicionado() {
       setMostrarAviso(true);
 
-      if (timerAviso) {
-        clearTimeout(timerAviso);
+      if (timerAvisoRef.current !== null) {
+        window.clearTimeout(timerAvisoRef.current);
       }
 
-      const novoTimer = window.setTimeout(() => {
+      timerAvisoRef.current = window.setTimeout(() => {
         setMostrarAviso(false);
+        timerAvisoRef.current = null;
       }, 3500);
-
-      setTimerAviso(novoTimer);
     }
 
     window.addEventListener("produtoAdicionado", mostrarProdutoAdicionado);
@@ -54,11 +69,29 @@ export default function CatalogoProdutos({ loja, lojaId, produtos }: Props) {
     return () => {
       window.removeEventListener("produtoAdicionado", mostrarProdutoAdicionado);
 
-      if (timerAviso) {
-        clearTimeout(timerAviso);
+      if (timerAvisoRef.current !== null) {
+        window.clearTimeout(timerAvisoRef.current);
       }
     };
-  }, [timerAviso]);
+  }, []);
+
+  useEffect(() => {
+    const cache = configInicial ?? lerCacheCatalogo(lojaId);
+    if (cache) {
+      setConfig(cache);
+    }
+
+    const cancelar = ouvirConfigCatalogo(lojaId, (novaConfig) => {
+      setConfig(novaConfig);
+    });
+
+    return () => {
+      cancelar();
+    };
+  }, [lojaId, configInicial]);
+
+  const estilos = obterEstilosCatalogo(config);
+  const classesGrid = obterClassesGridCatalogo(config.colunasDesktop);
 
   return (
     <main
@@ -69,7 +102,12 @@ export default function CatalogoProdutos({ loja, lojaId, produtos }: Props) {
         pb-16
       "
     >
-      <CatalogoHeader lojaId={lojaId} quantidade={quantidade} loja={loja} />
+      <CatalogoHeader
+        lojaId={lojaId}
+        quantidade={quantidade}
+        loja={config.tituloTopo.trim() || loja}
+        config={config}
+      />
 
       <div
         className={`
@@ -101,21 +139,8 @@ export default function CatalogoProdutos({ loja, lojaId, produtos }: Props) {
         `}
       >
         <div>
-          <p
-            className="
-              text-sm
-              font-semibold
-            "
-          >
-            Produto adicionado
-          </p>
-
-          <span
-            className="
-              text-xs
-              text-slate-300
-            "
-          >
+          <p className="text-sm font-semibold">Produto adicionado</p>
+          <span className="text-xs text-slate-300">
             {quantidade} item(ns) no carrinho
           </span>
         </div>
@@ -138,58 +163,41 @@ export default function CatalogoProdutos({ loja, lojaId, produtos }: Props) {
         </a>
       </div>
 
-      <div
-        className="
-          mx-auto
-          max-w-7xl
-        "
-      >
-        <section
-          className="
-            mb-12
-            rounded-3xl
-            bg-linear-to-br
-            from-blue-600
-            to-blue-700
-            p-8
-            text-white
-            sm:p-12
-          "
-        >
-          <h2
+      <div className="mx-auto max-w-7xl">
+        {config.exibirBanner && (
+          <section
+            style={estilos.banner}
             className="
-              max-w-xl
-              text-3xl
-              font-semibold
-              tracking-tight
-              sm:text-5xl
+              mb-12
+              rounded-3xl
+              p-8
+              sm:p-12
             "
           >
-            Encontre produtos incríveis
-          </h2>
+            <h2
+              className="
+                max-w-xl
+                text-3xl
+                font-semibold
+                tracking-tight
+                sm:text-5xl
+              "
+            >
+              {config.bannerTitulo || CATALOGO_PADRAO.bannerTitulo}
+            </h2>
 
-          <p
-            className="
-              mt-4
-              max-w-lg
-              text-blue-100
-            "
-          >
-            Escolha seus produtos favoritos e faça seu pedido rapidamente.
-          </p>
-        </section>
+            <p className="mt-4 max-w-lg opacity-90">{config.bannerSubtitulo}</p>
+          </section>
+        )}
 
-        <section
-          id="produtos"
-          className="
-            grid
-            gap-7
-            sm:grid-cols-2
-            lg:grid-cols-3
-          "
-        >
+        <section id="produtos" className={classesGrid}>
           {produtos.map((produto) => (
-            <CategoriaCard produto={produto} lojaId={lojaId} />
+            <CategoriaCard
+              key={produto.id}
+              produto={produto}
+              lojaId={lojaId}
+              config={config}
+            />
           ))}
         </section>
       </div>

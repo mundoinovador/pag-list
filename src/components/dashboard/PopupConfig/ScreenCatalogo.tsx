@@ -1,57 +1,32 @@
-import { logout } from "@lib/auth";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-
-export interface CatalogoConfigData {
-  tituloTopo: string;
-  subtituloTopo: string;
-  textoBotaoVer: string;
-  exibirBanner: boolean;
-  bannerTitulo: string;
-  bannerSubtitulo: string;
-  corDestaque: string;
-  corTextoBanner: string;
-  colunasDesktop: "2" | "3" | "4";
-  mostrarDescricao: boolean;
-  mostrarCarrinho: boolean;
-}
+import {
+  buscarConfigCatalogo,
+  CATALOGO_PADRAO,
+  salvarConfigCatalogo,
+  type CatalogoConfigData,
+} from "@lib/catalogo";
 
 const STORAGE_KEY_CATALOGO = "catalogoConfig";
-
 const REGEX_HEX = /^#[0-9A-Fa-f]{6}$/;
-
-const CATALOGO_INICIAL: CatalogoConfigData = {
-  tituloTopo: "",
-  subtituloTopo: "Catálogo oficial",
-  textoBotaoVer: "Ver",
-  exibirBanner: true,
-  bannerTitulo: "Encontre produtos incríveis",
-  bannerSubtitulo:
-    "Escolha seus produtos favoritos e faça seu pedido rapidamente.",
-  corDestaque: "#1252e6",
-  corTextoBanner: "#ffffff",
-  colunasDesktop: "3",
-  mostrarDescricao: true,
-  mostrarCarrinho: true,
-};
 
 function carregarCatalogoLocalStorage(): CatalogoConfigData {
   const raw = localStorage.getItem(STORAGE_KEY_CATALOGO);
-  if (!raw) return CATALOGO_INICIAL;
+  if (!raw) return { ...CATALOGO_PADRAO };
 
   try {
     const parsed = JSON.parse(raw) as Partial<CatalogoConfigData>;
     return {
-      ...CATALOGO_INICIAL,
+      ...CATALOGO_PADRAO,
       ...parsed,
       colunasDesktop:
         parsed.colunasDesktop === "2" ||
         parsed.colunasDesktop === "3" ||
         parsed.colunasDesktop === "4"
           ? parsed.colunasDesktop
-          : CATALOGO_INICIAL.colunasDesktop,
+          : CATALOGO_PADRAO.colunasDesktop,
     };
   } catch {
-    return CATALOGO_INICIAL;
+    return { ...CATALOGO_PADRAO };
   }
 }
 
@@ -60,16 +35,25 @@ function salvarCatalogoLocalStorage(dados: CatalogoConfigData): void {
 }
 
 export default function ScreenCatalogo(): ReactNode {
-  const [form, setForm] = useState<CatalogoConfigData>(CATALOGO_INICIAL);
+  const [form, setForm] = useState<CatalogoConfigData>(CATALOGO_PADRAO);
   const [lojaId, setLojaId] = useState<string>("");
+  const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
-    const getLojaId = localStorage.getItem(lojaId);
-
-    console.log(getLojaId);
-
-    setLojaId(getLojaId ? getLojaId : "");
+    const id = localStorage.getItem("lojaId") ?? "";
+    setLojaId(id);
     setForm(carregarCatalogoLocalStorage());
+
+    if (!id) return;
+
+    void buscarConfigCatalogo(id)
+      .then((dadosBanco) => {
+        setForm(dadosBanco);
+        salvarCatalogoLocalStorage(dadosBanco);
+      })
+      .catch((error) => {
+        console.error("Erro ao buscar configuração do catálogo:", error);
+      });
   }, []);
 
   const validacoes = useMemo(() => {
@@ -117,7 +101,18 @@ export default function ScreenCatalogo(): ReactNode {
   }
 
   async function handleSalvarBanco(): Promise<void> {
-    // Handler vazio por enquanto: enviar payload para o Firestore (lojas/{lojaId})
+    if (!lojaId) return;
+
+    try {
+      setSalvando(true);
+      const salvo = await salvarConfigCatalogo(form, lojaId);
+      setForm(salvo);
+      salvarCatalogoLocalStorage(salvo);
+    } catch (error) {
+      console.error("Erro ao salvar configuração do catálogo:", error);
+    } finally {
+      setSalvando(false);
+    }
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
@@ -380,8 +375,9 @@ export default function ScreenCatalogo(): ReactNode {
         <div className="w-full flex items-center gap-4 justify-end">
           <a
             className="flex items-center gap-2 p-2 text-sm border rounded-lg cursor-pointer"
-            href={"/catalogo/" + lojaId}
+            href={lojaId ? `/catalogo/${lojaId}` : "#"}
             target="_blank"
+            rel="noopener noreferrer"
           >
             <img
               src="https://iconmonstr.com/wp-content/releases/preview/2018/240/iconmonstr-link-thin.png"
@@ -393,10 +389,10 @@ export default function ScreenCatalogo(): ReactNode {
 
           <button
             type="submit"
-            disabled={!validacoes.formularioValido}
+            disabled={!validacoes.formularioValido || salvando}
             className="rounded-lg bg-black px-5 py-2 text-sm text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
           >
-            Salvar alterações
+            {salvando ? "Salvando..." : "Salvar alterações"}
           </button>
         </div>
       </form>

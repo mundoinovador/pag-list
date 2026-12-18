@@ -240,6 +240,38 @@ export default function ProdutoDetalhe({ produto, lojaId }: Props) {
           Ver carrinho
         </a>
       </div>
+
+      <div
+        className="
+              w-20
+              h-20
+              fixed
+              bottom-6
+              right-6
+              bg-slate-950
+              transition
+              hover:bg-slate-800
+              active:scale-95
+              rounded-full
+        "
+      >
+        <a
+          href={`/catalogo/${lojaId}/carrinho`}
+          aria-label="Abrir carrinho"
+          className="
+              flex
+              items-center
+              justify-center
+              h-full
+              gap-2
+              text-3xl
+              font-medium
+              text-white
+            "
+        >
+          🛒
+        </a>
+      </div>
     </main>
   );
 }
