@@ -65,8 +65,8 @@ export default function CatalogoHeader({
     config ?? (montado ? (configLocal ?? CATALOGO_PADRAO) : CATALOGO_PADRAO);
   const estilos = obterEstilosCatalogo(configEfetiva);
   const tituloExibido = montado
-    ? configEfetiva.tituloTopo.trim() || nomePerfil || loja
-    : configEfetiva.tituloTopo.trim() || loja;
+    ? configEfetiva.tituloTopo.trim() || loja || nomePerfil
+    : configEfetiva.tituloTopo.trim() || nomePerfil;
   const subtituloExibido =
     configEfetiva.subtituloTopo.trim() || CATALOGO_PADRAO.subtituloTopo;
 
