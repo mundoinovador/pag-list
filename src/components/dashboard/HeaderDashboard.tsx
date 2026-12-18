@@ -3,6 +3,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import ProfileOpt, { PHOTO_PROFILE_EVENT } from "./ProfileOpt";
 import { buscarFotoPerfilCliente, observarUsuario } from "@lib/auth";
 
+function normalizarFoto(valor: string | null): string | null {
+  if (!valor) return null;
+  const limpa = valor.trim();
+  if (!limpa || limpa === "null" || limpa === "undefined") return null;
+  return limpa;
+}
+
 export default function HeaderDashboard({
   logoutEvent,
 }: {
@@ -15,13 +22,11 @@ export default function HeaderDashboard({
   useEffect(() => {
     const cleanupDashboard = iniciarDashboard();
 
-    const cached = localStorage.getItem("photoProfile");
-    if (cached) {
-      setPhotoProfile(cached);
-    }
+    const cached = normalizarFoto(localStorage.getItem("photoProfile"));
+    setPhotoProfile(cached);
 
     const onCustomUpdate = () => {
-      const updated = localStorage.getItem("photoProfile");
+      const updated = normalizarFoto(localStorage.getItem("photoProfile"));
       setPhotoProfile(updated);
     };
 
@@ -30,22 +35,25 @@ export default function HeaderDashboard({
     const unsubscribeAuth = observarUsuario(async (user) => {
       if (!user) {
         localStorage.removeItem("photoProfile");
+        setUserEmail("");
         setPhotoProfile(null);
         return;
       }
 
-      if (user?.email) {
+      if (user.email) {
         setUserEmail(user.email);
       }
 
-      const localPhoto = localStorage.getItem("photoProfile");
+      const localPhoto = normalizarFoto(localStorage.getItem("photoProfile"));
       if (localPhoto) {
         setPhotoProfile(localPhoto);
         return;
       }
 
       try {
-        const fotoBanco = await buscarFotoPerfilCliente(user.uid);
+        const fotoBanco = normalizarFoto(
+          await buscarFotoPerfilCliente(user.uid),
+        );
 
         if (fotoBanco) {
           localStorage.setItem("photoProfile", fotoBanco);
@@ -77,16 +85,22 @@ export default function HeaderDashboard({
         max-[850px]:gap-4
       "
     >
-      <ProfileOpt onPhotoChange={setPhotoProfile}>
+      <ProfileOpt onPhotoChange={(url) => setPhotoProfile(normalizarFoto(url))}>
         <div className="flex gap-4 items-center justify-center cursor-pointer transition-shadow duration-300 hover:shadow-lg p-6 px-4 border border-white hover:border-gray-200 rounded-lg">
-          <div className="flex w-16 h-16 rounded-full overflow-hidden items-center justify-center bg-gray-100">
+          <div className="flex w-16 h-16 rounded-full overflow-hidden items-center justify-center bg-gray-100 text-lg font-semibold text-gray-700">
             {photoProfile ? (
               <img
                 src={photoProfile}
                 alt="Foto de perfil"
                 className="w-full h-full object-cover"
+                onError={() => {
+                  localStorage.removeItem("photoProfile");
+                  setPhotoProfile(null);
+                }}
               />
-            ) : null}
+            ) : (
+              <span>{userEmail[0]?.toUpperCase() || "?"}</span>
+            )}
           </div>
 
           <div className="text-left flex flex-col">

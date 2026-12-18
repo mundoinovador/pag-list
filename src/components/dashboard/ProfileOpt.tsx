@@ -14,8 +14,18 @@ import ScreenContato from "./PopupConfig/ScreenContato";
 import { atualizarImagemPerfilLoja } from "@lib/products";
 import { salvarFotoPerfilCliente } from "@lib/auth";
 import { auth } from "@lib/firebase";
+import ScreenCatalogo from "./PopupConfig/ScreenCatalogo";
+import ScreenSuporte from "./PopupConfig/ScreenSuporte";
+import ScreenDesconectar from "./PopupConfig/ScreenDesconectar";
 
 export const PHOTO_PROFILE_EVENT = "photoProfileUpdated";
+
+function normalizarFoto(valor: string | null): string | null {
+  if (!valor) return null;
+  const limpa = valor.trim();
+  if (!limpa || limpa === "null" || limpa === "undefined") return null;
+  return limpa;
+}
 
 export default function ProfileOpt({
   children,
@@ -29,16 +39,19 @@ export default function ProfileOpt({
   const blobUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const cached = localStorage.getItem("photoProfile");
-    if (cached) {
-      setPreview(cached);
-    }
-  }, []);
+    const syncPreview = () => {
+      if (blobUrlRef.current) return;
+      setPreview(normalizarFoto(localStorage.getItem("photoProfile")));
+    };
 
-  useEffect(() => {
+    syncPreview();
+    window.addEventListener(PHOTO_PROFILE_EVENT, syncPreview);
+
     return () => {
+      window.removeEventListener(PHOTO_PROFILE_EVENT, syncPreview);
       if (blobUrlRef.current) {
         URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
       }
     };
   }, []);
@@ -72,15 +85,16 @@ export default function ProfileOpt({
         lojaId,
       });
 
-      if (!imagemPerfil) return;
+      const urlFinal = normalizarFoto(imagemPerfil);
+      if (!urlFinal) return;
 
       if (uid) {
-        await salvarFotoPerfilCliente(uid, imagemPerfil);
+        await salvarFotoPerfilCliente(uid, urlFinal);
       }
 
-      localStorage.setItem("photoProfile", imagemPerfil);
-      setPreview(imagemPerfil);
-      onPhotoChange?.(imagemPerfil);
+      localStorage.setItem("photoProfile", urlFinal);
+      setPreview(urlFinal);
+      onPhotoChange?.(urlFinal);
       window.dispatchEvent(new Event(PHOTO_PROFILE_EVENT));
 
       if (blobUrlRef.current) {
@@ -93,7 +107,13 @@ export default function ProfileOpt({
   }
 
   return (
-    <Dialog>
+    <Dialog
+      onOpenChange={(open) => {
+        if (open && !blobUrlRef.current) {
+          setPreview(normalizarFoto(localStorage.getItem("photoProfile")));
+        }
+      }}
+    >
       <DialogTrigger>{children}</DialogTrigger>
       <DialogContent className="md:max-w-[60vw] p-8 bg-gray-100">
         <DialogHeader className="mb-4">
@@ -102,25 +122,23 @@ export default function ProfileOpt({
 
         <div className="h-[60vh] flex gap-4">
           <div className="min-w-[30%] flex flex-col gap-6 items-center">
-            <form>
+            <form className="flex justify-center items-center">
               <label
                 htmlFor="imagemPerfil"
                 className="
-                    upload-box
-                    w-35
-                    h-35
-                    max-[600px]:h-37.5
-                    border-2
-                    border-dashed
-                    border-[#ccc]
-                    rounded-[50%]
-                    flex
-                    justify-center
-                    items-center
-                    bg-[#f0f0f0]
-                    text-[#777]
-                    overflow-hidden
-                    cursor-pointer
+                  w-35
+                  h-35
+                  border-2
+                  border-dashed
+                  border-[#ccc]
+                  rounded-[50%]
+                  overflow-hidden
+                  bg-[#f0f0f0]
+                  text-[#777]
+                  cursor-pointer
+                  flex
+                  justify-center
+                  items-center
                 "
               >
                 {preview ? (
@@ -128,9 +146,14 @@ export default function ProfileOpt({
                     src={preview}
                     alt="Pré-visualização"
                     className="w-full h-full object-cover"
+                    onError={() => {
+                      if (blobUrlRef.current) return;
+                      localStorage.removeItem("photoProfile");
+                      setPreview(null);
+                    }}
                   />
                 ) : (
-                  <h2 className="text-center text-sm">Logo da empresa</h2>
+                  <h2 className="text-center text-sm w-fit">Logo da empresa</h2>
                 )}
               </label>
 
@@ -161,14 +184,17 @@ export default function ProfileOpt({
                 <ButtonMenuSidePopup
                   onActive={setButtonMenuSelect}
                   titulo="Catalogo"
+                  buttonSelect={buttonMenuSelect}
                 />
                 <ButtonMenuSidePopup
                   onActive={setButtonMenuSelect}
                   titulo="Suporte"
+                  buttonSelect={buttonMenuSelect}
                 />
                 <ButtonMenuSidePopup
                   onActive={setButtonMenuSelect}
                   titulo="Desconectar"
+                  buttonSelect={buttonMenuSelect}
                 />
               </div>
             </div>
@@ -179,6 +205,9 @@ export default function ProfileOpt({
           <div className="flex w-full">
             {buttonMenuSelect === "Perfil" ? <ScreenPerfil /> : <></>}
             {buttonMenuSelect === "Contato" ? <ScreenContato /> : <></>}
+            {buttonMenuSelect === "Catalogo" ? <ScreenCatalogo /> : <></>}
+            {buttonMenuSelect === "Suporte" ? <ScreenSuporte /> : <></>}
+            {buttonMenuSelect === "Desconectar" ? <ScreenDesconectar /> : <></>}
           </div>
         </div>
       </DialogContent>
