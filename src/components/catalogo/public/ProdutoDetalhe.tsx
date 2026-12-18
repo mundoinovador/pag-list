@@ -1,6 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { adicionarAoCarrinho, obterCarrinho } from "@lib/carrinho";
+import { adicionarAoCarrinho } from "@lib/carrinho";
+import {
+  CATALOGO_PADRAO,
+  lerCacheCatalogo,
+  obterEstilosCatalogo,
+  ouvirConfigCatalogo,
+  type CatalogoConfigData,
+} from "@lib/catalogo";
 
 interface Produto {
   id: string;
@@ -12,13 +19,73 @@ interface Produto {
 
 interface Props {
   produto: Produto;
+  loja: string;
   lojaId: string;
-  loja?: string;
+  configInicial?: CatalogoConfigData;
 }
 
-export default function ProdutoDetalhe({ produto, lojaId }: Props) {
+const PERFIL_UPDATED_EVENT = "perfilAtualizado";
+
+function lerNomeLojaPreferencial(lojaFallback: string): string {
+  if (typeof window === "undefined") return lojaFallback;
+  try {
+    const nomeLoja = window.localStorage.getItem("perfilNomeLoja")?.trim();
+    if (nomeLoja) return nomeLoja;
+
+    const nomeUsuario = window.localStorage.getItem("perfilNome")?.trim();
+    if (nomeUsuario) return nomeUsuario;
+  } catch {
+    // Ignora falhas de acesso ao storage
+  }
+  return lojaFallback;
+}
+
+export default function ProdutoDetalhe({
+  produto,
+  loja,
+  lojaId,
+  configInicial,
+}: Props): ReactNode {
   const [adicionado, setAdicionado] = useState(false);
-  const [quantidadeCarrinho, setQuantidadeCarrinho] = useState(0);
+  const [montado, setMontado] = useState(false);
+  const [config, setConfig] = useState<CatalogoConfigData>(
+    () => configInicial ?? { ...CATALOGO_PADRAO },
+  );
+  const [nomePerfil, setNomePerfil] = useState<string>(loja);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setMontado(true);
+
+    const cache = configInicial ?? lerCacheCatalogo(lojaId);
+    if (cache) {
+      setConfig(cache);
+    }
+
+    const cancelar = ouvirConfigCatalogo(lojaId, (novaConfig) => {
+      setConfig(novaConfig);
+    });
+
+    return () => {
+      cancelar();
+    };
+  }, [lojaId, configInicial]);
+
+  useEffect(() => {
+    const sincronizar = () => setNomePerfil(lerNomeLojaPreferencial(loja));
+    sincronizar();
+
+    window.addEventListener(PERFIL_UPDATED_EVENT, sincronizar);
+    window.addEventListener("storage", sincronizar);
+
+    return () => {
+      window.removeEventListener(PERFIL_UPDATED_EVENT, sincronizar);
+      window.removeEventListener("storage", sincronizar);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, [loja]);
 
   function adicionar() {
     adicionarAoCarrinho(
@@ -31,27 +98,40 @@ export default function ProdutoDetalhe({ produto, lojaId }: Props) {
       lojaId,
     );
 
-    const itemAtual = obterCarrinho().find((item) => item.id === produto.id);
-
-    setQuantidadeCarrinho(itemAtual?.quantidade ?? 1);
+    window.dispatchEvent(new Event("carrinhoAtualizado"));
+    window.dispatchEvent(new Event("produtoAdicionado"));
 
     setAdicionado(true);
 
-    setTimeout(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+    }
+
+    timerRef.current = window.setTimeout(() => {
       setAdicionado(false);
-    }, 3500);
+      timerRef.current = null;
+    }, 2000);
   }
+
+  const configAtiva = montado ? config : (configInicial ?? CATALOGO_PADRAO);
+  const estilos = obterEstilosCatalogo(configAtiva);
+  const corDestaque =
+    configAtiva.corDestaque?.trim() || CATALOGO_PADRAO.corDestaque || "#2563eb";
+  const nomeExibido = montado
+    ? configAtiva.tituloTopo.trim() || nomePerfil || loja
+    : configInicial?.tituloTopo?.trim() || loja;
 
   return (
     <main
       className="
         min-h-screen
-        bg-[#f8f9fb]
+        bg-[#fafafa]
         px-5
         py-10
+        sm:px-8
       "
     >
-      <section
+      <div
         className="
           mx-auto
           grid
@@ -60,9 +140,9 @@ export default function ProdutoDetalhe({ produto, lojaId }: Props) {
           rounded-3xl
           bg-white
           p-6
-          shadow-[0_10px_40px_rgba(0,0,0,0.05)]
-          sm:p-10
-          lg:grid-cols-2
+          shadow-[0_20px_50px_rgba(0,0,0,0.06)]
+          md:grid-cols-2
+          md:p-10
         "
       >
         <div
@@ -78,7 +158,7 @@ export default function ProdutoDetalhe({ produto, lojaId }: Props) {
               alt={produto.nome}
               className="
                 h-full
-                min-h-87.5
+                min-h-80
                 w-full
                 object-cover
               "
@@ -87,7 +167,7 @@ export default function ProdutoDetalhe({ produto, lojaId }: Props) {
             <div
               className="
                 flex
-                min-h-87.5
+                min-h-80
                 items-center
                 justify-center
                 text-slate-400
@@ -98,13 +178,24 @@ export default function ProdutoDetalhe({ produto, lojaId }: Props) {
           )}
         </div>
 
-        <div
+        <section
           className="
             flex
             flex-col
             justify-center
           "
         >
+          <span
+            style={{ color: corDestaque }}
+            className="
+              mb-4
+              text-sm
+              font-medium
+            "
+          >
+            {nomeExibido}
+          </span>
+
           <h1
             className="
               text-4xl
@@ -116,21 +207,23 @@ export default function ProdutoDetalhe({ produto, lojaId }: Props) {
             {produto.nome}
           </h1>
 
-          <p
-            className="
-              mt-6
-              text-base
-              leading-relaxed
-              text-slate-600
-            "
-          >
-            {produto.descricao}
-          </p>
+          {configAtiva.mostrarDescricao && produto.descricao ? (
+            <p
+              className="
+                mt-6
+                text-base
+                leading-relaxed
+                text-slate-500
+              "
+            >
+              {produto.descricao}
+            </p>
+          ) : null}
 
           <strong
             className="
               mt-8
-              text-4xl
+              text-3xl
               font-semibold
               text-slate-950
             "
@@ -141,136 +234,56 @@ export default function ProdutoDetalhe({ produto, lojaId }: Props) {
             })}
           </strong>
 
-          <button
-            type="button"
-            onClick={adicionar}
-            className="
-              mt-8
-              rounded-2xl
-              bg-blue-600
-              px-6
-              py-4
-              text-sm
-              font-medium
-              text-white
-              transition-all
-              hover:bg-blue-700
-              active:scale-95
-            "
-          >
-            Adicionar ao carrinho
-          </button>
-        </div>
-      </section>
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={adicionar}
+              style={{
+                ...estilos.botaoAcao,
+                backgroundColor: corDestaque,
+                color: "#ffffff",
+              }}
+              className="
+                flex-1
+                cursor-pointer
+                rounded-2xl
+                px-6
+                py-4
+                text-sm
+                font-medium
+                transition
+                hover:opacity-90
+                active:scale-95
+              "
+            >
+              {adicionado
+                ? "Adicionado ao carrinho ✓"
+                : "Adicionar ao carrinho"}
+            </button>
 
-      <div
-        className={`
-          fixed
-          bottom-6
-          left-1/2
-          z-50
-          flex
-          w-[calc(100%-40px)]
-          max-w-md
-          -translate-x-1/2
-          items-center
-          justify-between
-          gap-5
-          rounded-3xl
-          border
-          border-slate-200
-          bg-white
-          px-5
-          py-4
-          shadow-[0_20px_60px_rgba(0,0,0,0.15)]
-          transition-all
-          duration-500
-          ease-out
-
-          ${
-            adicionado
-              ? "translate-y-0 scale-100 opacity-100"
-              : "pointer-events-none translate-y-24 scale-95 opacity-0"
-          }
-        `}
-      >
-        <div
-          className="
-            flex
-            flex-col
-          "
-        >
-          <span
-            className="
-              text-sm
-              font-semibold
-              text-slate-950
-            "
-          >
-            Produto adicionado ao carrinho
-          </span>
-
-          <span
-            className="
-              mt-1
-              text-xs
-              text-slate-500
-            "
-          >
-            {quantidadeCarrinho}x {produto.nome}
-          </span>
-        </div>
-
-        <a
-          href="../carrinho"
-          className="
-            whitespace-nowrap
-            rounded-xl
-            bg-slate-950
-            px-4
-            py-2.5
-            text-sm
-            font-medium
-            text-white
-            transition
-            hover:bg-slate-800
-            active:scale-95
-          "
-        >
-          Ver carrinho
-        </a>
-      </div>
-
-      <div
-        className="
-              w-20
-              h-20
-              fixed
-              bottom-6
-              right-6
-              bg-slate-950
-              transition
-              hover:bg-slate-800
-              active:scale-95
-              rounded-full
-        "
-      >
-        <a
-          href={`/catalogo/${lojaId}/carrinho`}
-          aria-label="Abrir carrinho"
-          className="
-              flex
-              items-center
-              justify-center
-              h-full
-              gap-2
-              text-3xl
-              font-medium
-              text-white
-            "
-        >
-          🛒
-        </a>
+            {configAtiva.mostrarCarrinho && (
+              <a
+                href={`/catalogo/${lojaId}/carrinho`}
+                style={{
+                  borderColor: corDestaque,
+                  color: corDestaque,
+                }}
+                className="
+                  rounded-2xl
+                  border
+                  px-6
+                  py-4
+                  text-sm
+                  font-medium
+                  transition
+                  hover:opacity-80
+                "
+              >
+                Ver carrinho
+              </a>
+            )}
+          </div>
+        </section>
       </div>
     </main>
   );

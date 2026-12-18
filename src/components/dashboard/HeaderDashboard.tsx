@@ -3,11 +3,28 @@ import { useEffect, useState, type ReactNode } from "react";
 import ProfileOpt, { PHOTO_PROFILE_EVENT } from "./ProfileOpt";
 import { buscarFotoPerfilCliente, observarUsuario } from "@lib/auth";
 
+const PERFIL_UPDATED_EVENT = "perfilAtualizado";
+const TITULO_PADRAO = "Painel Administrativo";
+
 function normalizarFoto(valor: string | null): string | null {
   if (!valor) return null;
   const limpa = valor.trim();
   if (!limpa || limpa === "null" || limpa === "undefined") return null;
   return limpa;
+}
+
+function lerTituloHeader(): string {
+  if (typeof window === "undefined") return TITULO_PADRAO;
+  try {
+    const nomeLoja = window.localStorage.getItem("perfilNomeLoja")?.trim();
+    if (nomeLoja) return nomeLoja;
+
+    const nomeUsuario = window.localStorage.getItem("perfilNome")?.trim();
+    if (nomeUsuario) return nomeUsuario;
+  } catch {
+    // Ignora falhas de acesso ao storage
+  }
+  return TITULO_PADRAO;
 }
 
 export default function HeaderDashboard({
@@ -18,25 +35,34 @@ export default function HeaderDashboard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [photoProfile, setPhotoProfile] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string>("");
+  const [titulo, setTitulo] = useState<string>(() => lerTituloHeader());
 
   useEffect(() => {
     const cleanupDashboard = iniciarDashboard();
 
     const cached = normalizarFoto(localStorage.getItem("photoProfile"));
     setPhotoProfile(cached);
+    setTitulo(lerTituloHeader());
 
     const onCustomUpdate = () => {
       const updated = normalizarFoto(localStorage.getItem("photoProfile"));
       setPhotoProfile(updated);
     };
 
+    const onPerfilUpdate = () => {
+      setTitulo(lerTituloHeader());
+    };
+
     window.addEventListener(PHOTO_PROFILE_EVENT, onCustomUpdate);
+    window.addEventListener(PERFIL_UPDATED_EVENT, onPerfilUpdate);
+    window.addEventListener("storage", onPerfilUpdate);
 
     const unsubscribeAuth = observarUsuario(async (user) => {
       if (!user) {
         localStorage.removeItem("photoProfile");
         setUserEmail("");
         setPhotoProfile(null);
+        setTitulo(lerTituloHeader());
         return;
       }
 
@@ -71,6 +97,8 @@ export default function HeaderDashboard({
       cleanupDashboard?.();
       unsubscribeAuth();
       window.removeEventListener(PHOTO_PROFILE_EVENT, onCustomUpdate);
+      window.removeEventListener(PERFIL_UPDATED_EVENT, onPerfilUpdate);
+      window.removeEventListener("storage", onPerfilUpdate);
     };
   }, []);
 
@@ -104,7 +132,7 @@ export default function HeaderDashboard({
           </div>
 
           <div className="text-left flex flex-col">
-            <h1 className="m-0 text-[20px] font-bold">Painel Administrativo</h1>
+            <h1 className="m-0 text-[20px] font-bold">{titulo}</h1>
 
             <p className="text-[14px] text-slate-500">
               {userEmail ? userEmail : "Gerencie produtos e pedidos"}

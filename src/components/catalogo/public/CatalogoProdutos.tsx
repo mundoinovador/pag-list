@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { quantidadeCarrinho } from "@lib/carrinho";
 import {
@@ -13,11 +13,113 @@ import CategoriaCard from "./CategoriaCard";
 import type { ProdutoType } from "@type/produtoType";
 import CatalogoHeader from "./CatalogoHeader";
 
+export interface DiaHorarioAtendimento {
+  ativo: boolean;
+  abertura: string; // "HH:MM"
+  fechamento: string; // "HH:MM"
+}
+
+export type HorarioAtendimentoConfig = Partial<
+  Record<0 | 1 | 2 | 3 | 4 | 5 | 6, DiaHorarioAtendimento>
+>;
+
 interface Props {
   loja: string;
   lojaId: string;
   produtos: ProdutoType[];
   configInicial?: CatalogoConfigData;
+  horarioAtendimento?: HorarioAtendimentoConfig;
+  bloquearComprasForaHorario?: boolean;
+}
+
+const DIAS_SEMANA = [
+  "domingo",
+  "segunda-feira",
+  "terça-feira",
+  "quarta-feira",
+  "quinta-feira",
+  "sexta-feira",
+  "sábado",
+] as const;
+
+function minutosDesdeMeiaNoite(hora: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hora.trim());
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function avaliarStatusLoja(
+  agora: Date,
+  horario?: HorarioAtendimentoConfig,
+): { aberta: boolean; resumo: string } {
+  if (!horario) {
+    return { aberta: true, resumo: "" };
+  }
+
+  const diaAtual = agora.getDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  const minutosAgora = agora.getHours() * 60 + agora.getMinutes();
+
+  // Verifica se o dia anterior teve turno que atravessa meia-noite (ex.: 18:00 -> 02:00)
+  const diaAnterior = ((diaAtual + 6) % 7) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  const cfgAnterior = horario[diaAnterior];
+  if (cfgAnterior?.ativo) {
+    const iniAnt = minutosDesdeMeiaNoite(cfgAnterior.abertura);
+    const fimAnt = minutosDesdeMeiaNoite(cfgAnterior.fechamento);
+    if (iniAnt !== null && fimAnt !== null && fimAnt < iniAnt) {
+      if (minutosAgora < fimAnt) {
+        return {
+          aberta: true,
+          resumo: `Aberta até ${cfgAnterior.fechamento}`,
+        };
+      }
+    }
+  }
+
+  const cfgHoje = horario[diaAtual];
+  if (cfgHoje?.ativo) {
+    const ini = minutosDesdeMeiaNoite(cfgHoje.abertura);
+    const fim = minutosDesdeMeiaNoite(cfgHoje.fechamento);
+    if (ini !== null && fim !== null) {
+      const dentroDoTurno =
+        fim >= ini
+          ? minutosAgora >= ini && minutosAgora < fim
+          : minutosAgora >= ini;
+
+      if (dentroDoTurno) {
+        return {
+          aberta: true,
+          resumo: `Aberta até ${cfgHoje.fechamento}`,
+        };
+      }
+
+      if (minutosAgora < ini) {
+        return {
+          aberta: false,
+          resumo: `Abre hoje às ${cfgHoje.abertura}`,
+        };
+      }
+    }
+  }
+
+  for (let offset = 1; offset <= 7; offset++) {
+    const proximoDia = ((diaAtual + offset) % 7) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    const cfgProx = horario[proximoDia];
+    if (cfgProx?.ativo && minutosDesdeMeiaNoite(cfgProx.abertura) !== null) {
+      const labelDia = offset === 1 ? "amanhã" : DIAS_SEMANA[proximoDia];
+      return {
+        aberta: false,
+        resumo: `Abre ${labelDia} às ${cfgProx.abertura}`,
+      };
+    }
+  }
+
+  return {
+    aberta: false,
+    resumo: "Sem horário de atendimento definido",
+  };
 }
 
 export default function CatalogoProdutos({
@@ -25,13 +127,30 @@ export default function CatalogoProdutos({
   lojaId,
   produtos,
   configInicial,
+  horarioAtendimento,
+  bloquearComprasForaHorario = true,
 }: Props) {
   const [quantidade, setQuantidade] = useState(0);
   const [mostrarAviso, setMostrarAviso] = useState(false);
+  const [montado, setMontado] = useState(false);
+  const [agora, setAgora] = useState<Date | null>(null);
   const [config, setConfig] = useState<CatalogoConfigData>(
-    () => configInicial ?? lerCacheCatalogo(lojaId) ?? { ...CATALOGO_PADRAO },
+    () => configInicial ?? { ...CATALOGO_PADRAO },
   );
   const timerAvisoRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setMontado(true);
+    setAgora(new Date());
+
+    const intervalo = window.setInterval(() => {
+      setAgora(new Date());
+    }, 60_000);
+
+    return () => {
+      window.clearInterval(intervalo);
+    };
+  }, []);
 
   useEffect(() => {
     function atualizarCarrinho() {
@@ -90,7 +209,18 @@ export default function CatalogoProdutos({
     };
   }, [lojaId, configInicial]);
 
+  const statusLoja = useMemo(() => {
+    if (!montado || !agora || !horarioAtendimento) {
+      return { aberta: true, resumo: "" };
+    }
+    return avaliarStatusLoja(agora, horarioAtendimento);
+  }, [montado, agora, horarioAtendimento]);
+
+  const lojaFechada =
+    montado && Boolean(horarioAtendimento) && !statusLoja.aberta;
   const estilos = obterEstilosCatalogo(config);
+  const corDestaque =
+    config.corDestaque?.trim() || CATALOGO_PADRAO.corDestaque || "#2563eb";
   const classesGrid = obterClassesGridCatalogo(config.colunasDesktop);
 
   return (
@@ -132,7 +262,7 @@ export default function CatalogoProdutos({
           duration-500
 
           ${
-            mostrarAviso
+            mostrarAviso && !lojaFechada
               ? "translate-y-0 opacity-100 scale-100"
               : "pointer-events-none translate-y-10 opacity-0 scale-95"
           }
@@ -164,6 +294,81 @@ export default function CatalogoProdutos({
       </div>
 
       <div className="mx-auto max-w-7xl">
+        {lojaFechada && (
+          <section
+            role="status"
+            aria-live="polite"
+            className="
+              mb-8
+              flex
+              flex-col
+              gap-4
+              rounded-3xl
+              border
+              border-slate-200
+              bg-white
+              p-6
+              shadow-[0_12px_35px_rgba(15,23,42,0.06)]
+              sm:flex-row
+              sm:items-center
+              sm:justify-between
+              sm:p-8
+            "
+          >
+            <div className="flex items-start gap-4">
+              <span
+                style={{ backgroundColor: corDestaque }}
+                className="mt-1.5 h-3 w-3 shrink-0 rounded-full"
+                aria-hidden="true"
+              />
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-slate-700">
+                    Loja fechada
+                  </span>
+                  {statusLoja.resumo && (
+                    <span className="text-sm font-medium text-slate-600">
+                      {statusLoja.resumo}
+                    </span>
+                  )}
+                </div>
+                <h2 className="mt-2 text-xl font-semibold tracking-tight text-slate-950">
+                  Estamos fora do horário de atendimento
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {bloquearComprasForaHorario
+                    ? "Você pode navegar pelo cardápio, mas os pedidos voltam a ser aceitos quando reabrirmos."
+                    : "Pedidos enviados agora serão processados no próximo expediente."}
+                </p>
+              </div>
+            </div>
+
+            {quantidade > 0 && (
+              <a
+                href={`/catalogo/${lojaId}/carrinho`}
+                style={{
+                  borderColor: corDestaque,
+                  color: corDestaque,
+                }}
+                className="
+                  shrink-0
+                  rounded-2xl
+                  border
+                  px-5
+                  py-3
+                  text-center
+                  text-sm
+                  font-medium
+                  transition
+                  hover:opacity-80
+                "
+              >
+                Ver carrinho ({quantidade})
+              </a>
+            )}
+          </section>
+        )}
+
         {config.exibirBanner && (
           <section
             style={estilos.banner}
@@ -190,16 +395,29 @@ export default function CatalogoProdutos({
           </section>
         )}
 
-        <section id="produtos" className={classesGrid}>
-          {produtos.map((produto) => (
-            <CategoriaCard
-              key={produto.id}
-              produto={produto}
-              lojaId={lojaId}
-              config={config}
-            />
-          ))}
-        </section>
+        <div className="relative">
+          <section
+            id="produtos"
+            aria-disabled={lojaFechada && bloquearComprasForaHorario}
+            className={`
+              ${classesGrid}
+              ${
+                lojaFechada && bloquearComprasForaHorario
+                  ? "pointer-events-none select-none opacity-55 grayscale-[25%] transition duration-300"
+                  : "transition duration-300"
+              }
+            `}
+          >
+            {produtos.map((produto) => (
+              <CategoriaCard
+                key={produto.id}
+                produto={produto}
+                lojaId={lojaId}
+                config={config}
+              />
+            ))}
+          </section>
+        </div>
       </div>
     </main>
   );

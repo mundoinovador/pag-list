@@ -3,37 +3,36 @@ import Layout from "@layouts/Layout.astro";
 import ProdutoDetalhe from "@components/catalogo/public/ProdutoDetalhe";
 
 import {
- buscarLojaPorEmail,
- listarProdutosPublicos
+  buscarLojaPorEmail,
+  listarProdutosPublicos,
 } from "@lib/products";
 
-const { loja,id } = Astro.params;
+const { loja, id } = Astro.params;
 
-if(!loja || !id){
- return Astro.redirect("/404");
+if (!loja || !id) {
+  return Astro.redirect("/404");
 }
 
-const lojaEncontrada =
-await buscarLojaPorEmail(loja);
+const lojaEncontrada = await buscarLojaPorEmail(loja);
 
-if(!lojaEncontrada){
- return Astro.redirect("/404");
+if (!lojaEncontrada) {
+  return Astro.redirect("/404");
 }
 
-const produtos =
-await listarProdutosPublicos(
-lojaEncontrada.id
-);
+const produtos = await listarProdutosPublicos(lojaEncontrada.id);
 
-const produto = produtos.find(
-    item=>item.id===id
-);
+const produto = produtos.find((item) => item.id === id);
 
-if(!produto){
- return Astro.redirect("/404");
+if (!produto) {
+  return Astro.redirect("/404");
 }
 ---
 
 <Layout>
-    <ProdutoDetalhe produto={produto} loja={lojaEncontrada.nome} lojaId={loja} client:load/>
+  <ProdutoDetalhe
+    produto={produto}
+    loja={lojaEncontrada.nome}
+    lojaId={loja}
+    client:load
+  />
 </Layout>

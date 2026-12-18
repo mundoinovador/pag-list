@@ -1,10 +1,26 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   CATALOGO_PADRAO,
   lerCacheCatalogo,
   obterEstilosCatalogo,
   type CatalogoConfigData,
 } from "@lib/catalogo";
+
+export const PERFIL_UPDATED_EVENT = "perfilAtualizado";
+
+function lerNomeLojaPreferencial(lojaFallback: string): string {
+  if (typeof window === "undefined") return lojaFallback;
+  try {
+    const nomeLoja = window.localStorage.getItem("perfilNomeLoja")?.trim();
+    if (nomeLoja) return nomeLoja;
+
+    const nomeUsuario = window.localStorage.getItem("perfilNome")?.trim();
+    if (nomeUsuario) return nomeUsuario;
+  } catch {
+    // Ignora falhas de acesso ao storage
+  }
+  return lojaFallback;
+}
 
 export default function CatalogoHeader({
   lojaId,
@@ -17,9 +33,40 @@ export default function CatalogoHeader({
   loja: string;
   config?: CatalogoConfigData;
 }): ReactNode {
-  const configEfetiva = config ?? lerCacheCatalogo(lojaId) ?? CATALOGO_PADRAO;
+  const [montado, setMontado] = useState(false);
+  const [configLocal, setConfigLocal] = useState<CatalogoConfigData | null>(
+    null,
+  );
+  const [nomePerfil, setNomePerfil] = useState<string>(loja);
+
+  useEffect(() => {
+    setMontado(true);
+
+    if (!config) {
+      const cache = lerCacheCatalogo(lojaId);
+      if (cache) {
+        setConfigLocal(cache);
+      }
+    }
+
+    const sincronizar = () => setNomePerfil(lerNomeLojaPreferencial(loja));
+    sincronizar();
+
+    window.addEventListener(PERFIL_UPDATED_EVENT, sincronizar);
+    window.addEventListener("storage", sincronizar);
+
+    return () => {
+      window.removeEventListener(PERFIL_UPDATED_EVENT, sincronizar);
+      window.removeEventListener("storage", sincronizar);
+    };
+  }, [loja, lojaId, config]);
+
+  const configEfetiva =
+    config ?? (montado ? (configLocal ?? CATALOGO_PADRAO) : CATALOGO_PADRAO);
   const estilos = obterEstilosCatalogo(configEfetiva);
-  const tituloExibido = configEfetiva.tituloTopo.trim() || loja;
+  const tituloExibido = montado
+    ? configEfetiva.tituloTopo.trim() || nomePerfil || loja
+    : configEfetiva.tituloTopo.trim() || loja;
   const subtituloExibido =
     configEfetiva.subtituloTopo.trim() || CATALOGO_PADRAO.subtituloTopo;
 

@@ -11,6 +11,24 @@ import { auth, db } from "@lib/firebase";
 
 export type ColunasCatalogo = "2" | "3" | "4";
 
+export type DiaSemanaIdx = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export interface DiaHorarioAtendimento {
+  ativo: boolean;
+  abertura: string; // "HH:MM"
+  fechamento: string; // "HH:MM"
+}
+
+export type HorarioAtendimentoConfig = Partial<
+  Record<DiaSemanaIdx, DiaHorarioAtendimento>
+>;
+
+export interface StatusHorarioLoja {
+  aberta: boolean;
+  fechadoManualmente: boolean;
+  resumo: string;
+}
+
 export interface CatalogoConfigData {
   tituloTopo: string;
   subtituloTopo: string;
@@ -23,6 +41,8 @@ export interface CatalogoConfigData {
   colunasDesktop: ColunasCatalogo;
   mostrarDescricao: boolean;
   mostrarCarrinho: boolean;
+  fechadoManualmente: boolean;
+  horarioAtendimento: HorarioAtendimentoConfig;
 }
 
 export interface EstilosCatalogoPublico {
@@ -41,7 +61,31 @@ export interface EstilosCatalogoPublico {
 }
 
 const REGEX_HEX = /^#[0-9A-Fa-f]{6}$/;
+const REGEX_HORA = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const CACHE_PREFIX = "catalogoConfig:";
+
+const DIAS_SEMANA = [
+  "domingo",
+  "segunda-feira",
+  "terça-feira",
+  "quarta-feira",
+  "quinta-feira",
+  "sexta-feira",
+  "sábado",
+] as const;
+
+export const HORARIO_ATENDIMENTO_PADRAO: Record<
+  DiaSemanaIdx,
+  DiaHorarioAtendimento
+> = {
+  0: { ativo: false, abertura: "08:00", fechamento: "18:00" },
+  1: { ativo: true, abertura: "08:00", fechamento: "18:00" },
+  2: { ativo: true, abertura: "08:00", fechamento: "18:00" },
+  3: { ativo: true, abertura: "08:00", fechamento: "18:00" },
+  4: { ativo: true, abertura: "08:00", fechamento: "18:00" },
+  5: { ativo: true, abertura: "08:00", fechamento: "18:00" },
+  6: { ativo: true, abertura: "08:00", fechamento: "14:00" },
+};
 
 export const CATALOGO_PADRAO: CatalogoConfigData = {
   tituloTopo: "",
@@ -56,6 +100,8 @@ export const CATALOGO_PADRAO: CatalogoConfigData = {
   colunasDesktop: "3",
   mostrarDescricao: true,
   mostrarCarrinho: true,
+  fechadoManualmente: false,
+  horarioAtendimento: { ...HORARIO_ATENDIMENTO_PADRAO },
 };
 
 // --- Helpers internos ---
@@ -67,9 +113,19 @@ function exigirUsuarioLogado() {
 }
 
 function exigirLojaId(lojaId?: string): string {
-  const id = (lojaId ?? localStorage.getItem("lojaId") ?? "").trim();
-  if (!id) throw new Error("ID da loja não informado.");
-  return id;
+  const direto = (lojaId ?? "").trim();
+  if (direto) return direto;
+
+  if (typeof window !== "undefined") {
+    try {
+      const armazenado = (localStorage.getItem("lojaId") ?? "").trim();
+      if (armazenado) return armazenado;
+    } catch {
+      // Ignora falhas de acesso ao storage
+    }
+  }
+
+  throw new Error("ID da loja não informado.");
 }
 
 function normalizarColunas(valor: unknown): ColunasCatalogo {
@@ -82,6 +138,45 @@ function normalizarHex(valor: unknown, fallback: string): string {
   return REGEX_HEX.test(limpa) ? limpa : fallback;
 }
 
+function normalizarHora(valor: unknown, fallback: string): string {
+  if (typeof valor !== "string") return fallback;
+  const limpa = valor.trim();
+  return REGEX_HORA.test(limpa) ? limpa : fallback;
+}
+
+function normalizarHorarioAtendimento(
+  fonte?: Partial<
+    Record<string | number, Partial<DiaHorarioAtendimento>>
+  > | null,
+): HorarioAtendimentoConfig {
+  const resultado: HorarioAtendimentoConfig = {};
+
+  for (let i = 0; i <= 6; i++) {
+    const dia = i as DiaSemanaIdx;
+    const base = HORARIO_ATENDIMENTO_PADRAO[dia];
+    const bruto = fonte?.[dia] ?? fonte?.[String(dia)];
+
+    if (!bruto || typeof bruto !== "object") {
+      resultado[dia] = { ...base };
+      continue;
+    }
+
+    resultado[dia] = {
+      ativo: typeof bruto.ativo === "boolean" ? bruto.ativo : base.ativo,
+      abertura: normalizarHora(bruto.abertura, base.abertura),
+      fechamento: normalizarHora(bruto.fechamento, base.fechamento),
+    };
+  }
+
+  return resultado;
+}
+
+function minutosDesdeMeiaNoite(hora: string): number | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hora.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
 function refLoja(lojaId: string) {
   return doc(db, "lojas", lojaId);
 }
@@ -89,7 +184,12 @@ function refLoja(lojaId: string) {
 export function normalizarConfigCatalogo(
   fonte?: Partial<CatalogoConfigData> | null,
 ): CatalogoConfigData {
-  if (!fonte) return { ...CATALOGO_PADRAO };
+  if (!fonte) {
+    return {
+      ...CATALOGO_PADRAO,
+      horarioAtendimento: normalizarHorarioAtendimento(),
+    };
+  }
 
   return {
     tituloTopo:
@@ -130,19 +230,47 @@ export function normalizarConfigCatalogo(
       typeof fonte.mostrarCarrinho === "boolean"
         ? fonte.mostrarCarrinho
         : CATALOGO_PADRAO.mostrarCarrinho,
+    fechadoManualmente:
+      typeof fonte.fechadoManualmente === "boolean"
+        ? fonte.fechadoManualmente
+        : CATALOGO_PADRAO.fechadoManualmente,
+    horarioAtendimento: normalizarHorarioAtendimento(fonte.horarioAtendimento),
   };
 }
 
 function mapearCatalogoDoc(data?: DocumentData): CatalogoConfigData {
-  if (!data) return { ...CATALOGO_PADRAO };
-  const fonte = (data.catalogo ?? data) as Partial<CatalogoConfigData>;
-  return normalizarConfigCatalogo(fonte);
+  if (!data) {
+    return {
+      ...CATALOGO_PADRAO,
+      horarioAtendimento: normalizarHorarioAtendimento(),
+    };
+  }
+
+  const fonteCatalogo =
+    data.catalogo && typeof data.catalogo === "object"
+      ? (data.catalogo as Partial<CatalogoConfigData>)
+      : {};
+
+  const mesclado: Partial<CatalogoConfigData> = {
+    ...fonteCatalogo,
+    fechadoManualmente:
+      typeof fonteCatalogo.fechadoManualmente === "boolean"
+        ? fonteCatalogo.fechadoManualmente
+        : typeof data.fechadoManualmente === "boolean"
+          ? data.fechadoManualmente
+          : CATALOGO_PADRAO.fechadoManualmente,
+    horarioAtendimento:
+      (fonteCatalogo.horarioAtendimento as CatalogoConfigData["horarioAtendimento"]) ??
+      (data.horarioAtendimento as CatalogoConfigData["horarioAtendimento"]),
+  };
+
+  return normalizarConfigCatalogo(mesclado);
 }
 
 // --- Cache local por loja (opcional para componentes públicos) ---
 
 export function lerCacheCatalogo(lojaId: string): CatalogoConfigData | null {
-  if (!lojaId) return null;
+  if (!lojaId || typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(`${CACHE_PREFIX}${lojaId}`);
     if (!raw) return null;
@@ -158,7 +286,7 @@ export function salvarCacheCatalogo(
   lojaId: string,
   config: CatalogoConfigData,
 ): void {
-  if (!lojaId) return;
+  if (!lojaId || typeof window === "undefined") return;
   try {
     localStorage.setItem(`${CACHE_PREFIX}${lojaId}`, JSON.stringify(config));
   } catch {
@@ -175,7 +303,7 @@ export async function buscarConfigCatalogo(
   const snap = await getDoc(refLoja(id));
 
   if (!snap.exists()) {
-    return lerCacheCatalogo(id) ?? { ...CATALOGO_PADRAO };
+    return lerCacheCatalogo(id) ?? normalizarConfigCatalogo();
   }
 
   const config = mapearCatalogoDoc(snap.data());
@@ -190,7 +318,7 @@ export function ouvirConfigCatalogo(
 ): Unsubscribe {
   const id = lojaId.trim();
   if (!id) {
-    onChange({ ...CATALOGO_PADRAO });
+    onChange(normalizarConfigCatalogo());
     return () => {};
   }
 
@@ -199,14 +327,14 @@ export function ouvirConfigCatalogo(
     (snap) => {
       const config = snap.exists()
         ? mapearCatalogoDoc(snap.data())
-        : (lerCacheCatalogo(id) ?? { ...CATALOGO_PADRAO });
+        : (lerCacheCatalogo(id) ?? normalizarConfigCatalogo());
 
       salvarCacheCatalogo(id, config);
       onChange(config);
     },
     (error) => {
       onError?.(error);
-      onChange(lerCacheCatalogo(id) ?? { ...CATALOGO_PADRAO });
+      onChange(lerCacheCatalogo(id) ?? normalizarConfigCatalogo());
     },
   );
 }
@@ -233,6 +361,8 @@ export async function salvarConfigCatalogo(
     colunasDesktop: normalizarColunas(config.colunasDesktop),
     mostrarDescricao: Boolean(config.mostrarDescricao),
     mostrarCarrinho: Boolean(config.mostrarCarrinho),
+    fechadoManualmente: Boolean(config.fechadoManualmente),
+    horarioAtendimento: normalizarHorarioAtendimento(config.horarioAtendimento),
   };
 
   await setDoc(
@@ -247,6 +377,91 @@ export async function salvarConfigCatalogo(
 
   salvarCacheCatalogo(id, payload);
   return payload;
+}
+
+// --- Regra de horário de atendimento ---
+
+export function avaliarHorarioAtendimento(
+  config: Pick<CatalogoConfigData, "fechadoManualmente" | "horarioAtendimento">,
+  agora: Date = new Date(),
+): StatusHorarioLoja {
+  if (config.fechadoManualmente) {
+    return {
+      aberta: false,
+      fechadoManualmente: true,
+      resumo: "Fechada temporariamente pela loja",
+    };
+  }
+
+  const horario = normalizarHorarioAtendimento(config.horarioAtendimento);
+  const diaAtual = agora.getDay() as DiaSemanaIdx;
+  const minutosAgora = agora.getHours() * 60 + agora.getMinutes();
+
+  const diaAnterior = ((diaAtual + 6) % 7) as DiaSemanaIdx;
+  const cfgAnterior = horario[diaAnterior];
+  if (cfgAnterior?.ativo) {
+    const iniAnt = minutosDesdeMeiaNoite(cfgAnterior.abertura);
+    const fimAnt = minutosDesdeMeiaNoite(cfgAnterior.fechamento);
+    if (
+      iniAnt !== null &&
+      fimAnt !== null &&
+      fimAnt < iniAnt &&
+      minutosAgora < fimAnt
+    ) {
+      return {
+        aberta: true,
+        fechadoManualmente: false,
+        resumo: `Aberta até ${cfgAnterior.fechamento}`,
+      };
+    }
+  }
+
+  const cfgHoje = horario[diaAtual];
+  if (cfgHoje?.ativo) {
+    const ini = minutosDesdeMeiaNoite(cfgHoje.abertura);
+    const fim = minutosDesdeMeiaNoite(cfgHoje.fechamento);
+    if (ini !== null && fim !== null) {
+      const dentroDoTurno =
+        fim >= ini
+          ? minutosAgora >= ini && minutosAgora < fim
+          : minutosAgora >= ini;
+
+      if (dentroDoTurno) {
+        return {
+          aberta: true,
+          fechadoManualmente: false,
+          resumo: `Aberta até ${cfgHoje.fechamento}`,
+        };
+      }
+
+      if (minutosAgora < ini) {
+        return {
+          aberta: false,
+          fechadoManualmente: false,
+          resumo: `Abre hoje às ${cfgHoje.abertura}`,
+        };
+      }
+    }
+  }
+
+  for (let offset = 1; offset <= 7; offset++) {
+    const proximoDia = ((diaAtual + offset) % 7) as DiaSemanaIdx;
+    const cfgProx = horario[proximoDia];
+    if (cfgProx?.ativo && minutosDesdeMeiaNoite(cfgProx.abertura) !== null) {
+      const labelDia = offset === 1 ? "amanhã" : DIAS_SEMANA[proximoDia];
+      return {
+        aberta: false,
+        fechadoManualmente: false,
+        resumo: `Abre ${labelDia} às ${cfgProx.abertura}`,
+      };
+    }
+  }
+
+  return {
+    aberta: false,
+    fechadoManualmente: false,
+    resumo: "Sem horário de atendimento definido",
+  };
 }
 
 // --- Helpers visuais para os componentes do catálogo público ---

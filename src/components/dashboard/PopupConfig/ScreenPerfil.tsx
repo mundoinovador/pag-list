@@ -1,123 +1,47 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "@lib/firebase";
+import {
+  buscarPerfilUsuario,
+  carregarPerfilLocalStorage,
+  DIAS_SEMANA,
+  PERFIL_INICIAL,
+  REGEX_DOIS_NOMES,
+  REGEX_WHATSAPP_BR,
+  salvarPerfilLocalStorage,
+  salvarPerfilUsuario,
+  type DiaSemanaChave,
+  type HorarioDia,
+  type PerfilConfigData,
+} from "@lib/perfil";
 
-export interface HorarioDia {
-  aberto: boolean;
-  abre: string;
-  fecha: string;
-}
+export const PERFIL_UPDATED_EVENT = "perfilAtualizado";
 
-export type DiaSemanaChave =
-  "seg" | "ter" | "qua" | "qui" | "sex" | "sab" | "dom";
-export type HorariosSemana = Record<DiaSemanaChave, HorarioDia>;
-
-export interface PerfilConfigData {
-  nome: string;
-  nomeLoja: string;
-  whatsapp: string;
-  receberPedidosWhatsapp: boolean;
-  horarios: HorariosSemana;
-}
-
-const STORAGE_KEYS = {
-  nome: "perfilNome",
-  nomeLoja: "perfilNomeLoja",
-  whatsapp: "perfilWhatsapp",
-  receberPedidosWhatsapp: "perfilReceberPedidosWhatsapp",
-  horarioFuncionamento: "perfilHorarioFuncionamento",
-} as const;
-
-const DIAS_SEMANA: { chave: DiaSemanaChave; label: string }[] = [
-  { chave: "seg", label: "Segunda" },
-  { chave: "ter", label: "Terça" },
-  { chave: "qua", label: "Quarta" },
-  { chave: "qui", label: "Quinta" },
-  { chave: "sex", label: "Sexta" },
-  { chave: "sab", label: "Sábado" },
-  { chave: "dom", label: "Domingo" },
-];
-
-const HORARIOS_PADRAO: HorariosSemana = {
-  seg: { aberto: true, abre: "09:00", fecha: "18:00" },
-  ter: { aberto: true, abre: "09:00", fecha: "18:00" },
-  qua: { aberto: true, abre: "09:00", fecha: "18:00" },
-  qui: { aberto: true, abre: "09:00", fecha: "18:00" },
-  sex: { aberto: true, abre: "09:00", fecha: "18:00" },
-  sab: { aberto: true, abre: "09:00", fecha: "13:00" },
-  dom: { aberto: false, abre: "09:00", fecha: "13:00" },
-};
-
-const PERFIL_INICIAL: PerfilConfigData = {
-  nome: "",
-  nomeLoja: "",
-  whatsapp: "",
-  receberPedidosWhatsapp: false,
-  horarios: HORARIOS_PADRAO,
-};
-
-const REGEX_DOIS_NOMES = /^\S+\s+\S+/;
-const REGEX_WHATSAPP_BR = /^(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?\d{4,5}-?\d{4}$/;
-
-function carregarHorariosLocalStorage(): HorariosSemana {
-  const raw = localStorage.getItem(STORAGE_KEYS.horarioFuncionamento);
-  if (!raw) return HORARIOS_PADRAO;
-
-  try {
-    const parsed = JSON.parse(raw) as Partial<
-      Record<DiaSemanaChave, Partial<HorarioDia>>
-    >;
-    const resultado = {} as HorariosSemana;
-
-    for (const { chave } of DIAS_SEMANA) {
-      const padrao = HORARIOS_PADRAO[chave];
-      const item = parsed?.[chave];
-
-      resultado[chave] = {
-        aberto: typeof item?.aberto === "boolean" ? item.aberto : padrao.aberto,
-        abre:
-          typeof item?.abre === "string" && item.abre ? item.abre : padrao.abre,
-        fecha:
-          typeof item?.fecha === "string" && item.fecha
-            ? item.fecha
-            : padrao.fecha,
-      };
-    }
-
-    return resultado;
-  } catch {
-    return HORARIOS_PADRAO;
+function notificarPerfilAtualizado(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(PERFIL_UPDATED_EVENT));
   }
-}
-
-function carregarPerfilLocalStorage(): PerfilConfigData {
-  return {
-    nome: localStorage.getItem(STORAGE_KEYS.nome) ?? "",
-    nomeLoja: localStorage.getItem(STORAGE_KEYS.nomeLoja) ?? "",
-    whatsapp: localStorage.getItem(STORAGE_KEYS.whatsapp) ?? "",
-    receberPedidosWhatsapp:
-      localStorage.getItem(STORAGE_KEYS.receberPedidosWhatsapp) === "true",
-    horarios: carregarHorariosLocalStorage(),
-  };
-}
-
-function salvarPerfilLocalStorage(dados: PerfilConfigData): void {
-  localStorage.setItem(STORAGE_KEYS.nome, dados.nome);
-  localStorage.setItem(STORAGE_KEYS.nomeLoja, dados.nomeLoja);
-  localStorage.setItem(STORAGE_KEYS.whatsapp, dados.whatsapp);
-  localStorage.setItem(
-    STORAGE_KEYS.receberPedidosWhatsapp,
-    String(dados.receberPedidosWhatsapp),
-  );
-  localStorage.setItem(
-    STORAGE_KEYS.horarioFuncionamento,
-    JSON.stringify(dados.horarios),
-  );
 }
 
 export default function ScreenPerfil(): ReactNode {
   const [form, setForm] = useState<PerfilConfigData>(PERFIL_INICIAL);
+  const [salvando, setSalvando] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string>("");
 
   useEffect(() => {
     setForm(carregarPerfilLocalStorage());
+
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!user) return;
+      void buscarPerfilUsuario(user.uid)
+        .then((dados) => {
+          setForm(dados);
+          notificarPerfilAtualizado();
+        })
+        .catch((error) => console.error("Erro ao carregar perfil:", error));
+    });
+
+    return () => unsubscribe();
   }, []);
 
   const validacoes = useMemo(() => {
@@ -125,8 +49,7 @@ export default function ScreenPerfil(): ReactNode {
     const lojaTrim = form.nomeLoja.trim();
     const whatsTrim = form.whatsapp.trim();
 
-    const nomeValido =
-      nomeTrim.length === 0 ? false : REGEX_DOIS_NOMES.test(nomeTrim);
+    const nomeValido = nomeTrim.length > 0 && REGEX_DOIS_NOMES.test(nomeTrim);
     const lojaValida = lojaTrim.length > 0;
     const whatsappValido =
       whatsTrim.length > 0 && REGEX_WHATSAPP_BR.test(whatsTrim);
@@ -150,6 +73,7 @@ export default function ScreenPerfil(): ReactNode {
     campo: K,
     valor: PerfilConfigData[K],
   ): void {
+    setStatusMsg("");
     setForm((prev) => {
       const proximo: PerfilConfigData = { ...prev, [campo]: valor };
 
@@ -161,6 +85,7 @@ export default function ScreenPerfil(): ReactNode {
       }
 
       salvarPerfilLocalStorage(proximo);
+      notificarPerfilAtualizado();
       return proximo;
     });
   }
@@ -170,6 +95,7 @@ export default function ScreenPerfil(): ReactNode {
     campo: keyof HorarioDia,
     valor: boolean | string,
   ): void {
+    setStatusMsg("");
     setForm((prev) => {
       const proximo: PerfilConfigData = {
         ...prev,
@@ -188,12 +114,25 @@ export default function ScreenPerfil(): ReactNode {
   }
 
   async function handleSalvarBanco(): Promise<void> {
-    // Handler vazio por enquanto: integrar persistência no Firestore (clientes / lojas)
+    try {
+      setSalvando(true);
+      setStatusMsg("");
+      const salvo = await salvarPerfilUsuario(form);
+      setForm(salvo);
+      notificarPerfilAtualizado();
+      setStatusMsg("Alterações salvas.");
+    } catch (error) {
+      console.error("Erro ao salvar perfil:", error);
+      setStatusMsg("Erro ao salvar perfil.");
+    } finally {
+      setSalvando(false);
+    }
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     salvarPerfilLocalStorage(form);
+    notificarPerfilAtualizado();
     void handleSalvarBanco();
   }
 
@@ -207,7 +146,6 @@ export default function ScreenPerfil(): ReactNode {
         onSubmit={handleSubmit}
         className="flex flex-col gap-6 w-full overflow-y-auto pr-2 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-gray-400"
       >
-        {/* Categoria: Identidade */}
         <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Identidade
@@ -247,7 +185,6 @@ export default function ScreenPerfil(): ReactNode {
           </div>
         </section>
 
-        {/* Categoria: Atendimento e WhatsApp */}
         <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Atendimento e WhatsApp
@@ -306,7 +243,6 @@ export default function ScreenPerfil(): ReactNode {
           </label>
         </section>
 
-        {/* Categoria: Operação */}
         <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Operação
@@ -370,13 +306,16 @@ export default function ScreenPerfil(): ReactNode {
           </div>
         </section>
 
-        <div className="flex justify-end pt-1">
+        <div className="flex items-center justify-end gap-3 pt-1">
+          {statusMsg ? (
+            <span className="text-xs text-gray-500">{statusMsg}</span>
+          ) : null}
           <button
             type="submit"
-            disabled={!validacoes.formularioValido}
+            disabled={!validacoes.formularioValido || salvando}
             className="rounded-lg bg-black px-5 py-2 text-sm text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Salvar alterações
+            {salvando ? "Salvando..." : "Salvar alterações"}
           </button>
         </div>
       </form>
