@@ -114,24 +114,29 @@ export default function ProfileOpt({
         }
       }}
     >
-      <DialogTrigger>{children}</DialogTrigger>
-      <DialogContent className="md:max-w-[60vw] p-8 bg-gray-100">
-        <DialogHeader className="mb-4">
+      <DialogTrigger className="max-w-full text-left">{children}</DialogTrigger>
+      <DialogContent className="w-[95vw] max-w-[95vw] md:max-w-[78vw] lg:max-w-[60vw] max-h-[90vh] p-4 sm:p-6 md:p-8 bg-gray-100 overflow-hidden flex flex-col">
+        <DialogHeader className="mb-2 sm:mb-4 shrink-0">
           <DialogTitle>Configurações</DialogTitle>
         </DialogHeader>
 
-        <div className="h-[60vh] flex gap-4">
-          <div className="min-w-[30%] flex flex-col gap-6 items-center">
-            <form className="flex justify-center items-center">
+        <div className="flex flex-col md:flex-row gap-4 md:gap-5 flex-1 min-h-0 overflow-hidden">
+          {/* Sidebar / Topo no mobile */}
+          <div className="w-full md:w-[32%] lg:w-[30%] md:min-w-[210px] shrink-0 flex flex-col gap-3 sm:gap-4 md:gap-6 items-center">
+            <form className="flex justify-center items-center shrink-0">
               <label
                 htmlFor="imagemPerfil"
                 className="
-                  w-35
-                  h-35
+                  w-20
+                  h-20
+                  sm:w-24
+                  sm:h-24
+                  md:w-32
+                  md:h-32
                   border-2
                   border-dashed
                   border-[#ccc]
-                  rounded-[50%]
+                  rounded-full
                   overflow-hidden
                   bg-[#f0f0f0]
                   text-[#777]
@@ -139,6 +144,8 @@ export default function ProfileOpt({
                   flex
                   justify-center
                   items-center
+                  transition-colors
+                  hover:border-gray-400
                 "
               >
                 {preview ? (
@@ -153,7 +160,9 @@ export default function ProfileOpt({
                     }}
                   />
                 ) : (
-                  <h2 className="text-center text-sm w-fit">Logo da empresa</h2>
+                  <h2 className="text-center text-xs sm:text-sm px-2">
+                    Logo da empresa
+                  </h2>
                 )}
               </label>
 
@@ -166,11 +175,9 @@ export default function ProfileOpt({
               />
             </form>
 
-            <div
-              dir="rtl"
-              className="w-full overflow-y-auto [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-gray-400 pl-4 pb-4"
-            >
-              <div dir="ltr" className="flex flex-col gap-2">
+            {/* Menu: horizontal no mobile, vertical no desktop */}
+            <div className="w-full overflow-x-auto md:overflow-x-visible md:overflow-y-auto [&::-webkit-scrollbar]:h-1 md:[&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-gray-400 pb-1 md:pb-4 md:pr-1">
+              <div className="flex flex-row md:flex-col gap-2 w-max md:w-full">
                 <ButtonMenuSidePopup
                   onActive={setButtonMenuSelect}
                   titulo="Perfil"
@@ -200,14 +207,22 @@ export default function ProfileOpt({
             </div>
           </div>
 
-          <Separator orientation="vertical" className="bg-gray-300" />
+          <Separator
+            orientation="horizontal"
+            className="bg-gray-300 md:hidden shrink-0"
+          />
+          <Separator
+            orientation="vertical"
+            className="bg-gray-300 hidden md:block shrink-0"
+          />
 
-          <div className="flex w-full">
-            {buttonMenuSelect === "Perfil" ? <ScreenPerfil /> : <></>}
-            {buttonMenuSelect === "Contato" ? <ScreenContato /> : <></>}
-            {buttonMenuSelect === "Catalogo" ? <ScreenCatalogo /> : <></>}
-            {buttonMenuSelect === "Suporte" ? <ScreenSuporte /> : <></>}
-            {buttonMenuSelect === "Desconectar" ? <ScreenDesconectar /> : <></>}
+          {/* Conteúdo da aba ativa */}
+          <div className="flex-1 min-h-0 min-w-0 overflow-y-auto flex">
+            {buttonMenuSelect === "Perfil" && <ScreenPerfil />}
+            {buttonMenuSelect === "Contato" && <ScreenContato />}
+            {buttonMenuSelect === "Catalogo" && <ScreenCatalogo />}
+            {buttonMenuSelect === "Suporte" && <ScreenSuporte />}
+            {buttonMenuSelect === "Desconectar" && <ScreenDesconectar />}
           </div>
         </div>
       </DialogContent>
