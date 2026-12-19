@@ -3,12 +3,14 @@ import QRCode from "qrcode";
 
 import { observarUsuario } from "@lib/auth";
 import { limparNomePasta } from "@lib/utils";
+import CompartilharCatalogo from "@components/dashboard/PopupConfig/CompartilharCatalogo";
 
 export default function QrCodeCatalogo() {
   const [lojaId, setLojaId] = useState<string | null>(null);
 
   const [gerado, setGerado] = useState(false);
   const [gerando, setGerando] = useState(false);
+  const [compartilharAberto, setCompartilharAberto] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -106,6 +108,26 @@ export default function QrCodeCatalogo() {
             {gerando ? "Gerando..." : "Gerar QR Code"}
           </button>
 
+          <button
+            type="button"
+            onClick={() => setCompartilharAberto(true)}
+            disabled={!lojaId}
+            className="
+              w-full
+              border
+              border-[#cbced3]
+              rounded-[10px]
+              bg-white
+              text-slate-900
+              p-3.25
+              cursor-pointer
+              hover:bg-slate-50
+              disabled:opacity-50
+            "
+          >
+            Compartilhar catálogo
+          </button>
+
           {/* <a
             href={"/dashboard/preview/" + lojaId}
             className="
@@ -125,6 +147,12 @@ export default function QrCodeCatalogo() {
           </a> */}
         </div>
       </div>
+
+      <CompartilharCatalogo
+        aberto={compartilharAberto}
+        onFechar={() => setCompartilharAberto(false)}
+        lojaId={lojaId ?? undefined}
+      />
     </section>
   );
 }

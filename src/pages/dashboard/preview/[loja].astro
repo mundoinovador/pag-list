@@ -10,21 +10,18 @@ import PreviewCatalogo from "@components/catalogo/previewCatalogo/PreviewCatalog
 import DashboardConfig from "@components/dashboard/Dashboard";
 
 const lojaId = Astro.params.loja;
-console.log("URL RECEBIDA:", lojaId);
 
 if (!lojaId) {
   throw new Error("Loja inválida");
 }
 
 const loja = await buscarLojaPorEmail(lojaId);
-console.log("LOJA ENCONTRADA:", loja);
 
 if (!loja) {
   return Astro.redirect("/404");
 }
 
 const produtos = await listarProdutosPublicos(loja.id);
-console.log("PRODUTOS:", produtos);
 ---
 
 <Layout>

@@ -8,21 +8,18 @@ import {
 } from "@lib/products";
 
 const lojaId: string = Astro.params.loja != undefined ? Astro.params.loja : "";
-console.log("URL RECEBIDA:", lojaId);
 
 if (!lojaId) {
   return Astro.redirect("/404")
 }
 
 const loja = await buscarLojaPorEmail(lojaId);
-console.log("LOJA ENCONTRADA:", loja);
 
 if (!loja) {
   return Astro.redirect("/404");
 }
 
 const produtos = await listarProdutosPublicos(loja.id);
-console.log("PRODUTOS:", produtos);
 ---
 
 

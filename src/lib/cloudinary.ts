@@ -4,8 +4,6 @@ import { limparNomePasta } from "./utils"; // ou onde ela estiver
 const cloudName = "ua8fdenc";
 const uploadPreset = "pag-list-produtos";
 
-console.log(cloudName, uploadPreset);
-
 export async function enviarImagem(
   arquivo: File | null,
 ): Promise<string | null> {
@@ -39,8 +37,6 @@ export async function enviarImagem(
     console.error(dados);
     throw new Error("Erro ao enviar imagem");
   }
-
-  console.log(dados.secure_url);
 
   return dados.secure_url;
 }

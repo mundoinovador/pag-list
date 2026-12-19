@@ -34,8 +34,6 @@ export function iniciarDashboard() {
 
       return;
     }
-
-    console.log("Usuário autorizado:", user.email);
   });
 }
 

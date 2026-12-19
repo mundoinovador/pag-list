@@ -5,7 +5,6 @@ export default function ToolBarPreview({
 }: {
   lojaId: string;
 }): ReactNode {
-  console.log("Chegou");
   return (
     <div className="flex gap-4">
       <a
