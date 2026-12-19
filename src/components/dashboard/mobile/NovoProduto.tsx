@@ -6,6 +6,7 @@ export default function NovoProduto() {
   const [nome, setNome] = useState("");
   const [preco, setPreco] = useState("");
   const [descricao, setDescricao] = useState("");
+  const [tempoPreparo, setTempoPreparo] = useState("");
   const [imagem, setImagem] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
@@ -32,16 +33,24 @@ export default function NovoProduto() {
 
   async function handleSalvar() {
     try {
+      const minutos = tempoPreparo.trim() ? Number(tempoPreparo) : null;
+      const tempoPreparoMinutos =
+        minutos !== null && Number.isFinite(minutos) && minutos > 0
+          ? Math.round(minutos)
+          : null;
+
       await salvarProduto({
         nome,
         preco,
         descricao,
         imagem,
+        tempoPreparoMinutos,
       });
 
       setNome("");
       setPreco("");
       setDescricao("");
+      setTempoPreparo("");
       setImagem(null);
       setPreview(null);
     } catch (error) {
@@ -76,6 +85,24 @@ export default function NovoProduto() {
           value={preco}
           onChange={(e) => setPreco(e.target.value)}
           placeholder="R$ 0,00"
+          className="w-full border border-slate-200 rounded-[10px] p-3 text-sm outline-none"
+        />
+
+        <label
+          htmlFor="tempoPreparoProduto"
+          className="text-[13px] text-slate-600"
+        >
+          Tempo médio de preparo em minutos (opcional)
+        </label>
+
+        <input
+          id="tempoPreparoProduto"
+          type="number"
+          min={1}
+          step={1}
+          value={tempoPreparo}
+          onChange={(e) => setTempoPreparo(e.target.value)}
+          placeholder="Ex: 25"
           className="w-full border border-slate-200 rounded-[10px] p-3 text-sm outline-none"
         />
 

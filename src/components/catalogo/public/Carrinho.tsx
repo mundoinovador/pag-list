@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { doc, getDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 
 import { db } from "@lib/firebase";
 import {
@@ -18,6 +18,15 @@ import {
   obterOuCriarClienteId,
   type PedidoCliente,
 } from "@lib/carrinho";
+import {
+  formatarTempoPreparo,
+  lerPreparoLocal,
+  normalizarMinutosPreparo,
+  resolverAlvoPreparo,
+  salvarPreparoLocal,
+  segundosRestantes,
+  type PrazoPreparo,
+} from "@lib/preparo";
 
 interface ItemCarrinho {
   id: string;
@@ -26,6 +35,7 @@ interface ItemCarrinho {
   imagem: string | null;
   quantidade: number;
   lojaId?: string;
+  tempoPreparoMinutos?: number | null;
 }
 
 interface ConfigWhatsappLoja {
@@ -37,25 +47,24 @@ interface ConfigWhatsappLoja {
 interface Props {
   lojaId: string;
   configInicial?: CatalogoConfigData;
+  temposPreparoPorProduto?: Record<string, number>;
 }
 
 const REGEX_WHATSAPP_BR = /^(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?\d{4,5}-?\d{4}$/;
 
+function normalizarNome(nome: string): string {
+  return nome.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 function normalizarWhatsappE164BR(raw: string): string | null {
   const trimmed = raw.trim();
-  if (!trimmed || !REGEX_WHATSAPP_BR.test(trimmed)) {
-    return null;
-  }
+  if (!trimmed || !REGEX_WHATSAPP_BR.test(trimmed)) return null;
 
   let digitos = trimmed.replace(/\D/g, "");
   if (digitos.startsWith("55") && digitos.length >= 12) {
     digitos = digitos.slice(2);
   }
-
-  if (digitos.length !== 10 && digitos.length !== 11) {
-    return null;
-  }
-
+  if (digitos.length !== 10 && digitos.length !== 11) return null;
   return `55${digitos}`;
 }
 
@@ -80,13 +89,22 @@ function lerConfigLocalFallback(): Partial<ConfigWhatsappLoja> {
   }
 }
 
-export default function Carrinho({ lojaId, configInicial }: Props) {
+export default function Carrinho({
+  lojaId,
+  configInicial,
+  temposPreparoPorProduto,
+}: Props) {
   const [itens, setItens] = useState<ItemCarrinho[]>([]);
   const [pedidos, setPedidos] = useState<PedidoCliente[]>([]);
+  const [temposPorId, setTemposPorId] = useState<Record<string, number>>({});
+  const [temposPorNome, setTemposPorNome] = useState<Record<string, number>>(
+    {},
+  );
   const [enviando, setEnviando] = useState(false);
   const [mensagem, setMensagem] = useState("");
-  const [clienteId, setClienteId] = useState("");
-  const [clienteNome, setClienteNome] = useState("Cliente anônimo");
+  const [clienteNome] = useState("Cliente anônimo");
+  const [prazoLocal, setPrazoLocal] = useState<PrazoPreparo | null>(null);
+  const [agoraMs, setAgoraMs] = useState<number>(() => Date.now());
   const [configCatalogo, setConfigCatalogo] = useState<CatalogoConfigData>(
     () => configInicial ?? lerCacheCatalogo(lojaId) ?? { ...CATALOGO_PADRAO },
   );
@@ -99,6 +117,24 @@ export default function Carrinho({ lojaId, configInicial }: Props) {
   function atualizarCarrinho() {
     setItens(obterCarrinho());
   }
+
+  function tempoItem(item: ItemCarrinho): number {
+    return (
+      normalizarMinutosPreparo(temposPreparoPorProduto?.[item.id]) ||
+      normalizarMinutosPreparo(temposPorId[item.id]) ||
+      normalizarMinutosPreparo(temposPorNome[normalizarNome(item.nome)]) ||
+      normalizarMinutosPreparo(item.tempoPreparoMinutos)
+    );
+  }
+
+  const tempoEstimadoMinutos = useMemo(() => {
+    let maior = 0;
+    for (const item of itens) {
+      const t = tempoItem(item);
+      if (t > maior) maior = t;
+    }
+    return maior;
+  }, [itens, temposPreparoPorProduto, temposPorId, temposPorNome]);
 
   const total = useMemo(
     () =>
@@ -116,165 +152,82 @@ export default function Carrinho({ lojaId, configInicial }: Props) {
 
   const podeEnviarWhatsapp = Boolean(whatsappDestino) && itens.length > 0;
 
-  function validarItensDaLoja(): string | null {
-    if (itens.length === 0) {
-      return "Seu carrinho está vazio.";
-    }
+  useEffect(() => {
+    if (!lojaId) return;
+    let ativo = true;
 
-    if (!lojaId) {
-      return "Não foi possível identificar a loja para este pedido.";
-    }
-
-    const lojaInconsistente = itens.some(
-      (item) => item.lojaId && item.lojaId !== lojaId,
-    );
-
-    if (lojaInconsistente) {
-      return "Seu carrinho possui itens de outra loja. Limpe o carrinho e tente novamente.";
-    }
-
-    return null;
-  }
-
-  function montarMensagemWhatsapp(
-    idCliente: string,
-    numeroPedido?: string | number,
-  ): string {
-    const linhas: string[] = [];
-
-    if (numeroPedido) {
-      linhas.push(`*Pedido #${numeroPedido}*`);
-    } else {
-      linhas.push("*Novo pedido*");
-    }
-
-    if (configWhatsapp.nomeLoja.trim()) {
-      linhas.push(`Loja: ${configWhatsapp.nomeLoja.trim()}`);
-    }
-
-    linhas.push("", "*Itens:*");
-
-    for (const item of itens) {
-      const subtotal = Number(item.preco) * item.quantidade;
-      linhas.push(
-        `• ${item.quantidade}x ${item.nome} — ${formatarMoedaBRL(subtotal)}`,
-      );
-    }
-
-    linhas.push("", `*Total: ${formatarMoedaBRL(total)}*`);
-
-    return linhas.join("\n");
-  }
-
-  async function pedirNaLoja() {
-    const erroValidacao = validarItensDaLoja();
-    if (erroValidacao) {
-      if (itens.length > 0) setMensagem(erroValidacao);
-      return;
-    }
-
-    const idCliente = obterOuCriarClienteId();
-    if (!idCliente) {
-      setMensagem("Não foi possível criar sua identificação de pedido.");
-      return;
-    }
-
-    setClienteId(idCliente);
-
-    try {
-      setEnviando(true);
-      setMensagem("Enviando pedido...");
-
-      const resposta = await enviarPedido({
-        lojaId,
-        clienteId: idCliente,
-        cliente: clienteNome,
-        itens: itens.map((item) => ({
-          nome: item.nome,
-          quantidade: item.quantidade,
-        })),
-        total,
-      });
-
-      if (!resposta.numeroPedido) {
-        throw new Error("Número do pedido ausente na resposta.");
+    async function carregarTempos() {
+      try {
+        const snap = await getDocs(
+          collection(db, "clientes", lojaId, "produtos"),
+        );
+        if (!ativo) return;
+        const porId: Record<string, number> = {};
+        const porNome: Record<string, number> = {};
+        for (const d of snap.docs) {
+          const data = d.data();
+          const min = normalizarMinutosPreparo(data.tempoPreparoMinutos);
+          if (min > 0) {
+            porId[d.id] = min;
+            if (typeof data.nome === "string") {
+              porNome[normalizarNome(data.nome)] = min;
+            }
+          }
+        }
+        setTemposPorId(porId);
+        setTemposPorNome(porNome);
+      } catch {
+        // Mantém fallback local
       }
-
-      limparCarrinho();
-      setItens([]);
-      setMensagem(`Pedido #${resposta.numeroPedido} enviado com sucesso!`);
-    } catch (error) {
-      console.error("Erro ao enviar pedido:", error);
-      setMensagem(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível enviar o pedido.",
-      );
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  async function pedirNoWhatsapp() {
-    const erroValidacao = validarItensDaLoja();
-    if (erroValidacao) {
-      setMensagem(erroValidacao);
-      return;
     }
 
-    if (!whatsappDestino) {
-      setMensagem(
-        "Esta loja não está configurada para receber pedidos no WhatsApp.",
-      );
-      return;
-    }
+    void carregarTempos();
+    return () => {
+      ativo = false;
+    };
+  }, [lojaId]);
 
-    const idCliente = obterOuCriarClienteId() || clienteId;
-    const texto = montarMensagemWhatsapp(idCliente);
-    const url = `https://wa.me/${whatsappDestino}?text=${encodeURIComponent(texto)}`;
-
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
+  useEffect(() => {
+    setPrazoLocal(lerPreparoLocal(lojaId));
+  }, [lojaId, pedidos]);
 
   useEffect(() => {
     atualizarCarrinho();
     window.addEventListener("carrinhoAtualizado", atualizarCarrinho);
 
     const cancelarPedidos = ouvirPedidosCliente((lista) => {
-      setPedidos(lista.filter((pedido) => pedido.status !== "pago"));
+      setPedidos(lista);
     });
-
-    const idCliente = obterOuCriarClienteId();
-    setClienteId(idCliente);
-    setClienteNome("Cliente anônimo");
 
     return () => {
       window.removeEventListener("carrinhoAtualizado", atualizarCarrinho);
       cancelarPedidos();
     };
-  }, []);
+  }, [lojaId]);
+
+  useEffect(() => {
+    const possuiPrazo =
+      prazoLocal !== null ||
+      pedidos.some(
+        (pedido) => resolverAlvoPreparo(pedido, prazoLocal) !== null,
+      );
+
+    if (!possuiPrazo) return;
+
+    const id = window.setInterval(() => setAgoraMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [pedidos, prazoLocal]);
 
   useEffect(() => {
     const cache = configInicial ?? lerCacheCatalogo(lojaId);
-    if (cache) {
-      setConfigCatalogo(cache);
-    }
-
-    const cancelar = ouvirConfigCatalogo(lojaId, (novaConfig) => {
-      setConfigCatalogo(novaConfig);
-    });
-
-    return () => {
-      cancelar();
-    };
+    if (cache) setConfigCatalogo(cache);
+    return ouvirConfigCatalogo(lojaId, setConfigCatalogo);
   }, [lojaId, configInicial]);
 
   useEffect(() => {
     let ativo = true;
-
     async function carregarConfigLoja() {
       const local = lerConfigLocalFallback();
-
       if (!lojaId) {
         if (ativo) {
           setConfigWhatsapp({
@@ -289,7 +242,6 @@ export default function Carrinho({ lojaId, configInicial }: Props) {
       try {
         const snap = await getDoc(doc(db, "lojas", lojaId));
         if (!ativo) return;
-
         if (snap.exists()) {
           const data = snap.data();
           setConfigWhatsapp({
@@ -325,11 +277,118 @@ export default function Carrinho({ lojaId, configInicial }: Props) {
     }
 
     void carregarConfigLoja();
-
     return () => {
       ativo = false;
     };
   }, [lojaId]);
+
+  function validarItensDaLoja(): string | null {
+    if (itens.length === 0) return "Seu carrinho está vazio.";
+    if (!lojaId) return "Não foi possível identificar a loja para este pedido.";
+    if (itens.some((item) => item.lojaId && item.lojaId !== lojaId)) {
+      return "Seu carrinho possui itens de outra loja. Limpe o carrinho e tente novamente.";
+    }
+    return null;
+  }
+
+  function montarMensagemWhatsapp(numeroPedido?: string | number): string {
+    const linhas: string[] = [
+      numeroPedido ? `*Pedido #${numeroPedido}*` : "*Pedido*",
+      "",
+    ];
+    for (const item of itens) {
+      const subtotal = Number(item.preco) * item.quantidade;
+      linhas.push(
+        `• ${item.quantidade}x ${item.nome} — ${formatarMoedaBRL(subtotal)}`,
+      );
+    }
+    linhas.push("", `*Total: ${formatarMoedaBRL(total)}*`);
+    return linhas.join("\n");
+  }
+
+  async function pedirNaLoja() {
+    const erro = validarItensDaLoja();
+    if (erro) {
+      if (itens.length > 0) setMensagem(erro);
+      return;
+    }
+
+    const idCliente = obterOuCriarClienteId();
+    if (!idCliente) {
+      setMensagem("Não foi possível criar sua identificação de pedido.");
+      return;
+    }
+
+    try {
+      setEnviando(true);
+      setMensagem("Enviando pedido...");
+
+      const minutos = tempoEstimadoMinutos;
+      const agora = Date.now();
+      const alvoMs = minutos > 0 ? agora + minutos * 60_000 : null;
+
+      const resposta = await enviarPedido({
+        lojaId,
+        clienteId: idCliente,
+        cliente: clienteNome,
+        itens: itens.map((item) => ({
+          nome: item.nome,
+          quantidade: item.quantidade,
+        })),
+        total,
+        tempoPreparoMinutos: minutos > 0 ? minutos : null,
+        preparoAteMs: alvoMs,
+      });
+
+      if (!resposta.numeroPedido) {
+        throw new Error("Número do pedido ausente na resposta.");
+      }
+
+      if (minutos > 0 && alvoMs) {
+        const novoPrazo: PrazoPreparo = {
+          numeroPedido: resposta.numeroPedido,
+          duracaoMinutos: minutos,
+          alvoMs,
+        };
+        setAgoraMs(agora);
+        setPrazoLocal(novoPrazo);
+        salvarPreparoLocal(lojaId, novoPrazo);
+      }
+
+      limparCarrinho();
+      setItens([]);
+      setMensagem(`Pedido #${resposta.numeroPedido} enviado com sucesso!`);
+    } catch (error) {
+      console.error("Erro ao enviar pedido:", error);
+      setMensagem(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível enviar o pedido.",
+      );
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  async function pedirNoWhatsapp() {
+    const erro = validarItensDaLoja();
+    if (erro) {
+      setMensagem(erro);
+      return;
+    }
+    if (!whatsappDestino) {
+      setMensagem(
+        "Esta loja não está configurada para receber pedidos no WhatsApp.",
+      );
+      return;
+    }
+    const texto = montarMensagemWhatsapp();
+    window.open(
+      `https://wa.me/${whatsappDestino}?text=${encodeURIComponent(texto)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  }
 
   function remover(id: string) {
     removerDoCarrinho(id);
@@ -378,52 +437,94 @@ export default function Carrinho({ lojaId, configInicial }: Props) {
         {pedidos.length > 0 && (
           <section className="rounded-3xl bg-white p-6 shadow-sm">
             <h2 className="mb-4 text-xl font-semibold">Pedidos recentes</h2>
+
             <div className="flex flex-col gap-3">
-              {pedidos.map((pedido) => (
-                <article
-                  key={pedido.id}
-                  className="rounded-2xl bg-slate-50 p-4"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <strong>Pedido #{pedido.numeroPedido}</strong>
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold ${corStatus(pedido.status)}`}
-                    >
-                      {textoStatus(pedido.status)}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-sm text-slate-600">
-                    Total: {formatarMoedaBRL(pedido.total)}
-                  </p>
-                </article>
-              ))}
+              {pedidos.map((pedido) => {
+                const alvo = resolverAlvoPreparo(pedido, prazoLocal);
+                const seg = alvo
+                  ? segundosRestantes(alvo.alvoMs, agoraMs)
+                  : null;
+
+                return (
+                  <article
+                    key={pedido.id}
+                    className="rounded-2xl bg-slate-50 p-4"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <strong>Pedido #{pedido.numeroPedido}</strong>
+                      <span
+                        className={`rounded-full px-3 py-1 text-xs font-semibold ${corStatus(pedido.status)}`}
+                      >
+                        {textoStatus(pedido.status)}
+                      </span>
+                    </div>
+
+                    {seg !== null && pedido.status === "novo" && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="mt-2 flex items-center justify-end text-sm"
+                      >
+                        {seg === 0 ? (
+                          <span className="font-medium text-slate-700">
+                            Seu pedido pode estar pronto
+                          </span>
+                        ) : (
+                          <span className="font-mono font-semibold text-slate-900">
+                            {formatarTempoPreparo(seg)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="mt-3 text-sm text-slate-600">
+                      Total: {formatarMoedaBRL(pedido.total)}
+                    </p>
+                  </article>
+                );
+              })}
             </div>
           </section>
         )}
 
         {itens.length > 0 ? (
           <section className="flex flex-col gap-4">
-            {itens.map((item) => (
-              <article
-                key={item.id}
-                className="flex items-center justify-between rounded-3xl bg-white p-5 shadow-sm"
-              >
-                <div>
-                  <h2 className="font-semibold">{item.nome}</h2>
-                  <p>Quantidade: {item.quantidade}</p>
-                </div>
-
-                <button
-                  onClick={() => remover(item.id)}
-                  className="text-red-600"
+            {itens.map((item) => {
+              const tItem = tempoItem(item);
+              return (
+                <article
+                  key={item.id}
+                  className="flex items-center justify-between rounded-3xl bg-white p-5 shadow-sm"
                 >
-                  Remover
-                </button>
-              </article>
-            ))}
+                  <div>
+                    <h2 className="font-semibold">{item.nome}</h2>
+                    <p>Quantidade: {item.quantidade}</p>
+                    {tItem > 0 && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        Tempo médio de preparo: {tItem} min
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    onClick={() => remover(item.id)}
+                    className="text-red-600"
+                  >
+                    Remover
+                  </button>
+                </article>
+              );
+            })}
 
             <div className="rounded-3xl bg-white p-6 shadow-sm">
-              <strong className="text-2xl">{formatarMoedaBRL(total)}</strong>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <strong className="text-2xl">{formatarMoedaBRL(total)}</strong>
+                {tempoEstimadoMinutos > 0 && (
+                  <span className="text-sm text-slate-500">
+                    Preparo estimado: ~{tempoEstimadoMinutos} min
+                  </span>
+                )}
+              </div>
 
               <div
                 className={`mt-6 grid gap-3 ${

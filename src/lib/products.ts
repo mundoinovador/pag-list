@@ -21,6 +21,7 @@ export interface Produto {
   preco: string;
   descricao: string;
   imagem: string | null;
+  tempoPreparoMinutos?: number | null;
   oculto?: boolean;
 }
 
@@ -35,6 +36,7 @@ interface NovoProduto {
   preco: string;
   descricao: string;
   imagem: File | null;
+  tempoPreparoMinutos?: number | null;
 }
 
 interface AtualizarProduto {
@@ -43,7 +45,12 @@ interface AtualizarProduto {
   preco: string;
   descricao: string;
   imagem?: File | null;
+  tempoPreparoMinutos?: number | null;
 }
+
+// Aceita: "19", "19,90", "19.90", "1.250,50", "R$ 19,90", "R$1.250.50"
+const REGEX_PRECO_BR =
+  /^(?:R\$\s*)?(?:\d{1,3}(?:[.,]\d{3})*|\d+)(?:[.,]\d{1,2})?$/;
 
 // --- Helpers internos ---
 
@@ -57,13 +64,64 @@ function refProdutosCliente(clienteId: string) {
   return collection(db, "clientes", clienteId, "produtos");
 }
 
+function parsearPrecoNumero(valor: unknown): number | null {
+  if (typeof valor === "number") {
+    return Number.isFinite(valor) && valor >= 0 ? valor : null;
+  }
+
+  if (typeof valor !== "string") return null;
+
+  const limpo = valor.trim().replace(/\s+/g, " ");
+  if (!limpo || !REGEX_PRECO_BR.test(limpo)) return null;
+
+  let semMoeda = limpo.replace(/^R\$\s*/i, "");
+  const ultimaVirgula = semMoeda.lastIndexOf(",");
+  const ultimoPonto = semMoeda.lastIndexOf(".");
+
+  if (ultimaVirgula !== -1 && ultimoPonto !== -1) {
+    if (ultimaVirgula > ultimoPonto) {
+      semMoeda = semMoeda.replace(/\./g, "").replace(",", ".");
+    } else {
+      semMoeda = semMoeda.replace(/,/g, "");
+    }
+  } else if (ultimaVirgula !== -1) {
+    semMoeda = semMoeda.replace(",", ".");
+  } else if (ultimoPonto !== -1) {
+    const partes = semMoeda.split(".");
+    if (partes.length > 2 || (partes.length === 2 && partes[1].length === 3)) {
+      semMoeda = semMoeda.replace(/\./g, "");
+    }
+  }
+
+  const numero = Number(semMoeda);
+  return Number.isFinite(numero) && numero >= 0 ? numero : null;
+}
+
+export function normalizarPrecoProduto(valor: unknown): string {
+  const numero = parsearPrecoNumero(valor);
+  if (numero === null) {
+    throw new Error("Preço inválido. Use algo como 19,90 ou R$ 19,90.");
+  }
+  return numero.toFixed(2);
+}
+
+function normalizarTempoPreparo(valor: unknown): number | null {
+  if (valor === null || valor === undefined || valor === "") return null;
+  const numero = typeof valor === "number" ? valor : Number(valor);
+  if (!Number.isFinite(numero) || numero <= 0) return null;
+  return Math.round(numero);
+}
+
 function mapearProduto(id: string, data: DocumentData): Produto {
+  const precoNumero = parsearPrecoNumero(data.preco);
+
   return {
     id,
     nome: data.nome ?? "",
-    preco: data.preco ?? "",
+    preco: precoNumero !== null ? precoNumero.toFixed(2) : "0.00",
     descricao: data.descricao ?? "",
     imagem: data.imagem ?? null,
+    tempoPreparoMinutos: normalizarTempoPreparo(data.tempoPreparoMinutos),
     oculto: Boolean(data.oculto),
   };
 }
@@ -91,15 +149,19 @@ export async function salvarProduto({
   preco,
   descricao,
   imagem,
+  tempoPreparoMinutos,
 }: NovoProduto): Promise<void> {
   const user = exigirUsuarioLogado();
+  const precoNormalizado = normalizarPrecoProduto(preco);
   const urlImagem = imagem ? await enviarImagem(imagem) : null;
+  const tempoPreparo = normalizarTempoPreparo(tempoPreparoMinutos);
 
   await addDoc(refProdutosCliente(user.uid), {
     nome,
-    preco,
+    preco: precoNormalizado,
     descricao,
     imagem: urlImagem,
+    tempoPreparoMinutos: tempoPreparo,
     oculto: false,
     criadoPor: user.uid,
     email: user.email,
@@ -113,6 +175,7 @@ export async function atualizarProduto({
   preco,
   descricao,
   imagem,
+  tempoPreparoMinutos,
 }: AtualizarProduto): Promise<void> {
   const user = exigirUsuarioLogado();
   const ref = doc(refProdutosCliente(user.uid), produtoId);
@@ -120,13 +183,26 @@ export async function atualizarProduto({
 
   if (!atual.exists()) throw new Error("Produto não encontrado.");
 
+  const precoNormalizado = normalizarPrecoProduto(preco);
   const antigo = atual.data();
   const alteracoes: Record<string, unknown> = {};
 
   if (antigo.nome !== nome) alteracoes.nome = nome;
-  if (antigo.preco !== preco) alteracoes.preco = preco;
+  if (normalizarPrecoProduto(antigo.preco) !== precoNormalizado) {
+    alteracoes.preco = precoNormalizado;
+  }
   if (antigo.descricao !== descricao) alteracoes.descricao = descricao;
   if (imagem) alteracoes.imagem = await enviarImagem(imagem);
+
+  const tempoAnterior = normalizarTempoPreparo(antigo.tempoPreparoMinutos);
+  const novoTempo =
+    tempoPreparoMinutos === undefined
+      ? tempoAnterior
+      : normalizarTempoPreparo(tempoPreparoMinutos);
+
+  if (tempoAnterior !== novoTempo) {
+    alteracoes.tempoPreparoMinutos = novoTempo;
+  }
 
   if (Object.keys(alteracoes).length === 0) return;
 

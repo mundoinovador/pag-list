@@ -16,6 +16,7 @@ export default function EditarProdutoMobile() {
   const [nome, setNome] = useState("");
   const [preco, setPreco] = useState("");
   const [descricao, setDescricao] = useState("");
+  const [tempoPreparo, setTempoPreparo] = useState("");
   const [imagem, setImagem] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
@@ -37,6 +38,12 @@ export default function EditarProdutoMobile() {
       setNome(resultado.nome);
       setPreco(resultado.preco);
       setDescricao(resultado.descricao);
+      setTempoPreparo(
+        typeof resultado.tempoPreparoMinutos === "number" &&
+          resultado.tempoPreparoMinutos > 0
+          ? String(resultado.tempoPreparoMinutos)
+          : "",
+      );
       setImagem(null);
       setPreview(resultado.imagem);
     } catch (error) {
@@ -51,6 +58,14 @@ export default function EditarProdutoMobile() {
 
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (preview && preview.startsWith("blob:")) {
+        URL.revokeObjectURL(preview);
+      }
+    };
+  }, [preview]);
 
   function handleImagem(event: ChangeEvent<HTMLInputElement>) {
     const arquivo = event.target.files?.[0];
@@ -70,12 +85,20 @@ export default function EditarProdutoMobile() {
     }
 
     try {
+      const textoTempo = tempoPreparo.trim();
+      const minutos = textoTempo ? Number(textoTempo) : null;
+      const tempoPreparoMinutos =
+        minutos !== null && Number.isFinite(minutos) && minutos > 0
+          ? Math.round(minutos)
+          : null;
+
       await atualizarProduto({
         produtoId: produto.id,
         nome,
         preco,
         descricao,
         imagem,
+        tempoPreparoMinutos,
       });
 
       window.location.href = "/dashboard/produtos";
@@ -99,10 +122,10 @@ export default function EditarProdutoMobile() {
   }
 
   return (
-    <section className="card flex flex-col w-full h-[85vh] bg-white border border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
-      <h2 className="text-lg font-semibold mb-2.5">Editar produto</h2>
+    <section className="card flex flex-col w-full h-[85vh] bg-white border border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75 overflow-s">
+      <h2 className="text-lg font-semibold mb-2.5 shrink-0">Editar produto</h2>
 
-      <form className="flex flex-col gap-2.5">
+      <form className="flex flex-col gap-2.5 overflow-y-auto pr-1 pb-2">
         <label htmlFor="nomeProduto" className="text-[13px] text-slate-600">
           Nome do produto
         </label>
@@ -126,6 +149,25 @@ export default function EditarProdutoMobile() {
         />
 
         <label
+          htmlFor="tempoPreparoProduto"
+          className="text-[13px] text-slate-600"
+        >
+          Tempo médio de preparo em minutos (opcional)
+        </label>
+
+        <input
+          id="tempoPreparoProduto"
+          type="number"
+          min={1}
+          step={1}
+          inputMode="numeric"
+          value={tempoPreparo}
+          onChange={(e) => setTempoPreparo(e.target.value)}
+          placeholder="Ex: 25 (deixe vazio para remover)"
+          className="w-full border border-slate-200 rounded-[10px] p-3 text-sm outline-none"
+        />
+
+        <label
           htmlFor="descricaoProduto"
           className="text-[13px] text-slate-600"
         >
@@ -141,7 +183,7 @@ export default function EditarProdutoMobile() {
 
         <label
           htmlFor="imagemProduto"
-          className="w-full h-45 border-2 border-dashed border-[#ccc] rounded-[15px] flex justify-center items-center bg-[#fafafa] text-[#777] overflow-hidden cursor-pointer"
+          className="w-full min-h-36 h-36 shrink-0 border-2 border-dashed border-[#ccc] rounded-[15px] flex justify-center items-center bg-[#fafafa] text-[#777] overflow-hidden cursor-pointer"
         >
           {preview ? (
             <img
@@ -165,7 +207,7 @@ export default function EditarProdutoMobile() {
         <button
           type="button"
           onClick={handleSalvar}
-          className="w-full bg-blue-600 text-white rounded-[10px] p-3.25"
+          className="w-full shrink-0 bg-blue-600 text-white rounded-[10px] p-3.25 cursor-pointer"
         >
           Salvar produto
         </button>
@@ -173,7 +215,7 @@ export default function EditarProdutoMobile() {
         <button
           type="button"
           onClick={handleExcluir}
-          className="w-full bg-red-600 text-white rounded-[10px] p-3.25"
+          className="w-full shrink-0 bg-red-600 text-white rounded-[10px] p-3.25 cursor-pointer"
         >
           Excluir produto
         </button>

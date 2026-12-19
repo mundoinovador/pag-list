@@ -1,9 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { onAuthStateChanged } from "firebase/auth";
 
 import { ouvirPedidos, atualizarStatusPedido, type Pedido } from "@lib/pedidos";
-
-import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@lib/firebase";
+import {
+  formatarTempoPreparo,
+  resolverAlvoPreparo,
+  segundosRestantes,
+} from "@lib/preparo";
 
 function limparNomePasta(email: string) {
   return email.replace("@", "_").replace(/\./g, "_");
@@ -12,6 +16,12 @@ function limparNomePasta(email: string) {
 export default function Pedidos(): ReactNode {
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [lojaId, setLojaId] = useState("");
+  const [agoraMs, setAgoraMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setAgoraMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     let unsubscribePedidos: (() => void) | undefined;
@@ -20,46 +30,25 @@ export default function Pedidos(): ReactNode {
       if (!user?.email) {
         setPedidos([]);
         setLojaId("");
-
-        if (unsubscribePedidos) {
-          unsubscribePedidos();
-          unsubscribePedidos = undefined;
-        }
-
+        unsubscribePedidos?.();
+        unsubscribePedidos = undefined;
         return;
       }
 
       const idLoja = limparNomePasta(user.email);
-
       setLojaId(idLoja);
-
-      if (unsubscribePedidos) {
-        unsubscribePedidos();
-      }
-
-      unsubscribePedidos = ouvirPedidos(idLoja, (resultado) => {
-        setPedidos(resultado);
-      });
+      unsubscribePedidos?.();
+      unsubscribePedidos = ouvirPedidos(idLoja, setPedidos);
     });
 
     return () => {
       unsubscribeAuth();
-
-      if (unsubscribePedidos) {
-        unsubscribePedidos();
-      }
+      unsubscribePedidos?.();
     };
   }, []);
 
   async function clicarPedido(pedido: Pedido) {
-    if (!lojaId) {
-      return;
-    }
-
-    if (pedido.status === "pago") {
-      return;
-    }
-
+    if (!lojaId || pedido.status === "pago") return;
     try {
       await atualizarStatusPedido(lojaId, pedido);
     } catch (erro) {
@@ -68,225 +57,102 @@ export default function Pedidos(): ReactNode {
   }
 
   function textoStatus(status: Pedido["status"]) {
-    if (status === "pronto") {
-      return "Pronto";
-    }
-
-    if (status === "pago") {
-      return "Pago";
-    }
-
+    if (status === "pronto") return "Pronto";
+    if (status === "pago") return "Pago";
     return "Preparando";
   }
 
   function corStatus(status: Pedido["status"]) {
-    if (status === "pronto") {
-      return `
-        bg-green-600
-        text-white
-      `;
-    }
-
-    if (status === "pago") {
-      return `
-        bg-blue-600
-        text-white
-      `;
-    }
-
-    return `
-      bg-slate-100
-      text-slate-700
-    `;
+    if (status === "pronto") return "bg-green-600 text-white";
+    if (status === "pago") return "bg-blue-600 text-white";
+    return "bg-slate-100 text-slate-700";
   }
 
   return (
-    <section
-      className="
-        card
-        flex
-        flex-col
-        w-full
-        h-[85vh]
-        bg-white
-        border
-        border-[#cbced3]
-        rounded-2xl
-        p-5
-        max-[600px]:p-3.75
-      "
-    >
-      <div
-        className="
-          card-header
-          flex
-          flex-col
-          mb-4
-        "
-      >
+    <section className="card flex flex-col w-full h-[85vh] bg-white border border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
+      <div className="card-header flex flex-col mb-4">
         <h2 className="text-lg font-semibold mb-2.5">Pedidos recebidos</h2>
-
-        <span
-          className="
-            w-fit
-            rounded-full
-            bg-green-100
-            text-green-700
-            text-xs
-            px-2.5
-            py-1.5
-          "
-        >
+        <span className="w-fit rounded-full bg-green-100 text-green-700 text-xs px-2.5 py-1.5">
           {pedidos.length} pedidos
         </span>
       </div>
 
-      <div
-        className="
-          flex
-          flex-col
-          gap-3
-          overflow-y-auto
-        "
-      >
-        {pedidos.map((pedido) => (
-          <button
-            key={pedido.id}
-            type="button"
-            disabled={pedido.status === "pago"}
-            onClick={() => clicarPedido(pedido)}
-            className={`
-              w-full
-              rounded-2xl
-              border
-              p-4
-              text-left
-              transition
+      <div className="flex flex-col gap-3 overflow-y-auto">
+        {pedidos.map((pedido) => {
+          const alvo = resolverAlvoPreparo(pedido);
+          const restantes = alvo
+            ? segundosRestantes(alvo.alvoMs, agoraMs)
+            : null;
 
-              ${
+          return (
+            <button
+              key={pedido.id}
+              type="button"
+              disabled={pedido.status === "pago"}
+              onClick={() => clicarPedido(pedido)}
+              className={`w-full rounded-2xl border p-4 text-left transition ${
                 pedido.status === "pronto"
-                  ? `
-                    border-green-500
-                    bg-green-100
-                  `
+                  ? "border-green-500 bg-green-100"
                   : pedido.status === "pago"
-                    ? `
-                      border-blue-500
-                      bg-blue-50
-                    `
-                    : `
-                      border-[#cbced3]
-                      bg-white
-                      hover:bg-slate-50
-                    `
-              }
-
-              disabled:cursor-default
-            `}
-          >
-            <div
-              className="
-                flex
-                items-start
-                justify-between
-                gap-4
-              "
+                    ? "border-blue-500 bg-blue-50"
+                    : "border-[#cbced3] bg-white hover:bg-slate-50"
+              } disabled:cursor-default`}
             >
-              <div>
-                <strong
-                  className="
-                    block
-                    text-lg
-                  "
-                >
-                  Pedido #{pedido.numeroPedido}
-                </strong>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <strong className="block text-lg">
+                    Pedido #{pedido.numeroPedido}
+                  </strong>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {pedido.cliente}
+                  </p>
+                </div>
 
-                <p
-                  className="
-                    mt-1
-                    text-sm
-                    text-slate-600
-                  "
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-medium ${corStatus(pedido.status)}`}
                 >
-                  {pedido.cliente}
-                </p>
+                  {textoStatus(pedido.status)}
+                </span>
               </div>
 
-              <span
-                className={`
-                  rounded-full
-                  px-3
-                  py-1
-                  text-xs
-                  font-medium
-                  ${corStatus(pedido.status)}
-                `}
-              >
-                {textoStatus(pedido.status)}
-              </span>
-            </div>
+              {alvo && restantes !== null && pedido.status !== "pago" && (
+                <div
+                  role="timer"
+                  aria-label="Tempo restante de preparo"
+                  className="mt-3 flex items-center justify-end rounded-xl bg-slate-50 px-3 py-2"
+                >
+                  <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                    {formatarTempoPreparo(restantes)}
+                  </span>
+                </div>
+              )}
 
-            <div className="mt-4">
-              <strong className="text-sm">Itens</strong>
+              <div className="mt-4">
+                <strong className="text-sm">Itens</strong>
+                <ul className="mt-2 list-disc pl-5 text-sm text-slate-700 space-y-1">
+                  {pedido.itens.map((item, index) => (
+                    <li key={index}>
+                      {item.quantidade}x {item.nome}
+                    </li>
+                  ))}
+                </ul>
+              </div>
 
-              <ul
-                className="
-                  mt-2
-                  list-disc
-                  pl-5
-                  text-sm
-                  text-slate-700
-                  space-y-1
-                "
-              >
-                {pedido.itens.map((item, index) => (
-                  <li key={index}>
-                    {item.quantidade}x {item.nome}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div
-              className="
-                mt-4
-                flex
-                justify-between
-                border-t
-                pt-3
-              "
-            >
-              <span
-                className="
-                  text-sm
-                  text-slate-500
-                "
-              >
-                Total
-              </span>
-
-              <strong>
-                {pedido.total.toLocaleString("pt-BR", {
-                  style: "currency",
-                  currency: "BRL",
-                })}
-              </strong>
-            </div>
-          </button>
-        ))}
+              <div className="mt-4 flex justify-between border-t pt-3">
+                <span className="text-sm text-slate-500">Total</span>
+                <strong>
+                  {pedido.total.toLocaleString("pt-BR", {
+                    style: "currency",
+                    currency: "BRL",
+                  })}
+                </strong>
+              </div>
+            </button>
+          );
+        })}
 
         {pedidos.length === 0 && (
-          <div
-            className="
-              rounded-2xl
-              bg-slate-50
-              p-6
-              text-center
-              text-sm
-              text-slate-500
-            "
-          >
+          <div className="rounded-2xl bg-slate-50 p-6 text-center text-sm text-slate-500">
             Nenhum pedido recebido.
           </div>
         )}

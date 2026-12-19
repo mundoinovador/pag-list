@@ -16,6 +16,14 @@ interface EditarProdutoDialogProps {
   atualizarLista?: () => void;
 }
 
+function normalizarTempoInput(valor: string): number | null {
+  const texto = valor.trim();
+  if (!texto) return null;
+  const numero = Number(texto);
+  if (!Number.isFinite(numero) || numero <= 0) return null;
+  return Math.round(numero);
+}
+
 export default function EditarProdutoDialog({
   produto,
   aberto,
@@ -25,6 +33,7 @@ export default function EditarProdutoDialog({
   const [nome, setNome] = useState("");
   const [preco, setPreco] = useState("");
   const [descricao, setDescricao] = useState("");
+  const [tempoPreparo, setTempoPreparo] = useState("");
   const [imagem, setImagem] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
@@ -36,9 +45,23 @@ export default function EditarProdutoDialog({
     setNome(produto.nome);
     setPreco(produto.preco);
     setDescricao(produto.descricao);
+    setTempoPreparo(
+      typeof produto.tempoPreparoMinutos === "number" &&
+        produto.tempoPreparoMinutos > 0
+        ? String(produto.tempoPreparoMinutos)
+        : "",
+    );
     setImagem(null);
     setPreview(produto.imagem);
   }, [produto]);
+
+  useEffect(() => {
+    return () => {
+      if (preview && preview.startsWith("blob:")) {
+        URL.revokeObjectURL(preview);
+      }
+    };
+  }, [preview]);
 
   function handleImagem(event: ChangeEvent<HTMLInputElement>) {
     const arquivo = event.target.files?.[0];
@@ -49,7 +72,6 @@ export default function EditarProdutoDialog({
     }
 
     setImagem(arquivo);
-
     setPreview(URL.createObjectURL(arquivo));
   }
 
@@ -58,10 +80,18 @@ export default function EditarProdutoDialog({
       return;
     }
 
+    const tempoOriginal =
+      typeof produto.tempoPreparoMinutos === "number" &&
+      produto.tempoPreparoMinutos > 0
+        ? Math.round(produto.tempoPreparoMinutos)
+        : null;
+    const tempoPreparoMinutos = normalizarTempoInput(tempoPreparo);
+
     const alterouDados =
       nome.trim() !== produto.nome ||
       preco.trim() !== produto.preco ||
       descricao.trim() !== produto.descricao ||
+      tempoPreparoMinutos !== tempoOriginal ||
       imagem !== null;
 
     if (!alterouDados) {
@@ -76,10 +106,10 @@ export default function EditarProdutoDialog({
         preco,
         descricao,
         imagem,
+        tempoPreparoMinutos,
       });
 
       atualizarLista?.();
-
       fechar();
     } catch (error) {
       console.error("Erro ao atualizar produto:", error);
@@ -95,7 +125,6 @@ export default function EditarProdutoDialog({
       await excluirProduto(produto.id);
 
       atualizarLista?.();
-
       fechar();
     } catch (error) {
       console.error("Erro ao excluir produto:", error);
@@ -113,10 +142,14 @@ export default function EditarProdutoDialog({
     >
       <DialogContent
         className="
+        flex
+        flex-col
           max-w-xl
+          max-h-[90vh]
           p-0
-          overflow-hidden
           rounded-2xl
+          overflow-y-auto
+          overflow-y-auto pr-2 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-gray-400
         "
       >
         <div
@@ -171,6 +204,33 @@ export default function EditarProdutoDialog({
               value={preco}
               onChange={(e) => setPreco(e.target.value)}
               placeholder="R$ 0,00"
+              className="
+                w-full
+                border
+                border-slate-200
+                rounded-[10px]
+                p-3
+                text-sm
+                outline-none
+              "
+            />
+
+            <label
+              htmlFor="tempoPreparoDialog"
+              className="text-[13px] text-slate-600"
+            >
+              Tempo médio de preparo em minutos (opcional)
+            </label>
+
+            <input
+              id="tempoPreparoDialog"
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              value={tempoPreparo}
+              onChange={(e) => setTempoPreparo(e.target.value)}
+              placeholder="Ex: 25 (deixe vazio para remover)"
               className="
                 w-full
                 border

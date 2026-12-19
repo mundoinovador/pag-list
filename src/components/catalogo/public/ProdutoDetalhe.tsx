@@ -15,6 +15,7 @@ interface Produto {
   descricao: string;
   preco: string;
   imagem: string | null;
+  tempoPreparoMinutos?: number | null;
 }
 
 interface Props {
@@ -28,6 +29,7 @@ const PERFIL_UPDATED_EVENT = "perfilAtualizado";
 
 function lerNomeLojaPreferencial(lojaFallback: string): string {
   if (typeof window === "undefined") return lojaFallback;
+
   try {
     const nomeLoja = window.localStorage.getItem("perfilNomeLoja")?.trim();
     if (nomeLoja) return nomeLoja;
@@ -37,6 +39,7 @@ function lerNomeLojaPreferencial(lojaFallback: string): string {
   } catch {
     // Ignora falhas de acesso ao storage
   }
+
   return lojaFallback;
 }
 
@@ -81,6 +84,7 @@ export default function ProdutoDetalhe({
     return () => {
       window.removeEventListener(PERFIL_UPDATED_EVENT, sincronizar);
       window.removeEventListener("storage", sincronizar);
+
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
@@ -94,6 +98,7 @@ export default function ProdutoDetalhe({
         nome: produto.nome,
         preco: produto.preco,
         imagem: produto.imagem,
+        tempoPreparoMinutos: produto.tempoPreparoMinutos ?? null,
       },
       lojaId,
     );
@@ -117,6 +122,7 @@ export default function ProdutoDetalhe({
   const estilos = obterEstilosCatalogo(configAtiva);
   const corDestaque =
     configAtiva.corDestaque?.trim() || CATALOGO_PADRAO.corDestaque || "#2563eb";
+
   const nomeExibido = montado
     ? configAtiva.tituloTopo.trim() || nomePerfil || loja
     : configInicial?.tituloTopo?.trim() || loja;

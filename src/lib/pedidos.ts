@@ -21,8 +21,23 @@ export interface Pedido {
     quantidade: number;
   }[];
   total: number;
+  tempoPreparoMinutos?: number | null;
+  preparoAteMs?: number | null;
   status: "novo" | "pronto" | "pago";
   criadoEm: any;
+}
+
+function normalizarTempoPreparo(valor: unknown): number | null {
+  if (valor === null || valor === undefined || valor === "") {
+    return null;
+  }
+
+  const numero = typeof valor === "number" ? valor : Number(valor);
+  if (!Number.isFinite(numero) || numero <= 0) {
+    return null;
+  }
+
+  return Math.round(numero);
 }
 
 function extrairNumeroPedido(valor: unknown): string | null {
@@ -98,6 +113,15 @@ export function ouvirPedidos(
             cliente: String(data.cliente ?? "Cliente"),
             itens: Array.isArray(data.itens) ? data.itens : [],
             total: Number(data.total ?? 0),
+            tempoPreparoMinutos: normalizarTempoPreparo(
+              data.tempoPreparoMinutos,
+            ),
+            preparoAteMs:
+              typeof data.preparoAteMs === "number" &&
+              Number.isFinite(data.preparoAteMs) &&
+              data.preparoAteMs > 0
+                ? data.preparoAteMs
+                : null,
             status: normalizarStatus(data.status),
             criadoEm: data.criadoEm ?? null,
           };

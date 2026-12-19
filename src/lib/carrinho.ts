@@ -24,6 +24,7 @@ export interface ItemCarrinho {
   imagem: string | null;
   quantidade: number;
   lojaId?: string;
+  tempoPreparoMinutos?: number | null;
 }
 
 const CHAVE_CARRINHO = "carrinho";
@@ -86,6 +87,12 @@ export function adicionarAoCarrinho(
 
   if (produtoExistente) {
     produtoExistente.quantidade += 1;
+    if (
+      produto.tempoPreparoMinutos !== undefined &&
+      produto.tempoPreparoMinutos !== null
+    ) {
+      produtoExistente.tempoPreparoMinutos = produto.tempoPreparoMinutos;
+    }
   } else {
     carrinhoSemMistura.push({
       ...produto,
@@ -152,11 +159,24 @@ export interface PedidoPayload {
   cliente: string;
   itens: ItemPedido[];
   total: number;
+  tempoPreparoMinutos?: number | null;
+  preparoAteMs?: number | null;
   status?: "novo" | "pronto" | "pago";
   criadoEm?: string;
 }
 
 const API_URL = "https://webhook-pag-list.onrender.com/pedidos";
+
+function normalizarTempoPreparo(valor: unknown): number | null {
+  if (valor === null || valor === undefined || valor === "") {
+    return null;
+  }
+  const numero = typeof valor === "number" ? valor : Number(valor);
+  if (!Number.isFinite(numero) || numero <= 0) {
+    return null;
+  }
+  return Math.round(numero);
+}
 
 function gerarIdPedido() {
   return `pedido-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -213,6 +233,17 @@ export async function enviarPedido(pedido: PedidoPayload) {
     throw new Error("Pedido precisa de lojaId e clienteId.");
   }
 
+  const tempoPreparoMinutos = normalizarTempoPreparo(
+    pedido.tempoPreparoMinutos,
+  );
+  const agoraMs = Date.now();
+  const preparoAteMs =
+    typeof pedido.preparoAteMs === "number" && pedido.preparoAteMs > 0
+      ? pedido.preparoAteMs
+      : tempoPreparoMinutos
+        ? agoraMs + tempoPreparoMinutos * 60_000
+        : null;
+
   const pedidoBase: PedidoPayload = {
     id: pedido.id ?? gerarIdPedido(),
     lojaId: pedido.lojaId,
@@ -220,8 +251,10 @@ export async function enviarPedido(pedido: PedidoPayload) {
     cliente: pedido.cliente,
     itens: pedido.itens,
     total: Number(pedido.total ?? 0),
+    tempoPreparoMinutos,
+    preparoAteMs,
     status: "novo",
-    criadoEm: new Date().toISOString(),
+    criadoEm: new Date(agoraMs).toISOString(),
   };
 
   const lojaId = pedidoBase.lojaId ?? "";
@@ -286,12 +319,18 @@ export async function enviarPedido(pedido: PedidoPayload) {
   }
 
   const numeroPedido = validarNumeroPedidoResposta(dadosResposta);
+  const confirmadoMs = Date.now();
+  const preparoConfirmadoMs = tempoPreparoMinutos
+    ? confirmadoMs + tempoPreparoMinutos * 60_000
+    : preparoAteMs;
 
   const pedidoPersistido: PedidoPayload = {
     ...pedidoBase,
     id: String(dadosResposta?.pedidoId ?? dadosResposta?.id ?? pedidoBase.id),
     numeroPedido,
-    criadoEm: new Date().toISOString(),
+    tempoPreparoMinutos,
+    preparoAteMs: preparoConfirmadoMs,
+    criadoEm: new Date(confirmadoMs).toISOString(),
   };
 
   const pedidoId = pedidoPersistido.id ?? gerarIdPedido();
@@ -330,11 +369,9 @@ export interface PedidoCliente {
     quantidade: number;
   }[];
   total: number;
+  tempoPreparoMinutos?: number | null;
+  preparoAteMs?: number | null;
   criadoEm: any;
-}
-
-function limparNome(email: string) {
-  return email.replace("@", "_").replace(/\./g, "_");
 }
 
 function normalizarStatus(valor: unknown): PedidoCliente["status"] {
@@ -384,6 +421,13 @@ export function ouvirPedidosCliente(
             status: normalizarStatus(data.status),
             itens: Array.isArray(data.itens) ? data.itens : [],
             total: Number(data.total ?? 0),
+            tempoPreparoMinutos: normalizarTempoPreparo(
+              data.tempoPreparoMinutos,
+            ),
+            preparoAteMs:
+              typeof data.preparoAteMs === "number" && data.preparoAteMs > 0
+                ? data.preparoAteMs
+                : null,
             criadoEm: data.criadoEm ?? null,
           } satisfies PedidoCliente;
         })
