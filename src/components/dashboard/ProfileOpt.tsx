@@ -183,21 +183,21 @@ export default function ProfileOpt({
                   titulo="Perfil"
                   buttonSelect={buttonMenuSelect}
                 />
-                <ButtonMenuSidePopup
+                {/* <ButtonMenuSidePopup
                   onActive={setButtonMenuSelect}
                   titulo="Contato"
                   buttonSelect={buttonMenuSelect}
-                />
+                /> */}
                 <ButtonMenuSidePopup
                   onActive={setButtonMenuSelect}
                   titulo="Catalogo"
                   buttonSelect={buttonMenuSelect}
                 />
-                <ButtonMenuSidePopup
+                {/* <ButtonMenuSidePopup
                   onActive={setButtonMenuSelect}
                   titulo="Suporte"
                   buttonSelect={buttonMenuSelect}
-                />
+                /> */}
                 <ButtonMenuSidePopup
                   onActive={setButtonMenuSelect}
                   titulo="Desconectar"
