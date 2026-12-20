@@ -55,7 +55,6 @@ export default function NovoProduto() {
       setPreview(null);
     } catch (error) {
       console.error(error);
-      alert("Erro ao cadastrar produto.");
     }
   }
 
