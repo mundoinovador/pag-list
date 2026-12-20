@@ -39,7 +39,7 @@ export default function Login(): ReactNode {
           w-40
         "
         />
-        <h1 className="mb-3 text-[clamp(1.8rem,3vw,2rem)] font-bold leading-tight">
+        <h1 className="mb-1 text-[clamp(1.8rem,3vw,2rem)] font-bold leading-tight">
           Bem-vindo
           <br />
           administradores
