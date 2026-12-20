@@ -10,7 +10,15 @@ import {
 } from "@lib/catalogo";
 
 export const PERFIL_UPDATED_EVENT = "perfilAtualizado";
+const PHOTO_PROFILE_UPDATED_EVENT = "photoProfileUpdated";
 const STORAGE_KEY_PHOTO_PROFILE = "photoProfile";
+
+function normalizarUrlImagem(valor: unknown): string {
+  if (typeof valor !== "string") return "";
+  const limpa = valor.trim();
+  if (!limpa || limpa === "null" || limpa === "undefined") return "";
+  return limpa;
+}
 
 function lerNomeLojaPreferencial(lojaFallback: string): string {
   if (typeof window === "undefined") return lojaFallback;
@@ -29,9 +37,9 @@ function lerNomeLojaPreferencial(lojaFallback: string): string {
 function lerPhotoProfileLocalStorage(): string {
   if (typeof window === "undefined") return "";
   try {
-    return (
-      window.localStorage.getItem(STORAGE_KEY_PHOTO_PROFILE) ?? ""
-    ).trim();
+    return normalizarUrlImagem(
+      window.localStorage.getItem(STORAGE_KEY_PHOTO_PROFILE),
+    );
   } catch {
     return "";
   }
@@ -68,6 +76,7 @@ export default function CatalogoHeader({
     sincronizarLocal();
 
     window.addEventListener(PERFIL_UPDATED_EVENT, sincronizarLocal);
+    window.addEventListener(PHOTO_PROFILE_UPDATED_EVENT, sincronizarLocal);
     window.addEventListener("storage", sincronizarLocal);
 
     let cancelarCatalogo: (() => void) | undefined;
@@ -88,8 +97,7 @@ export default function CatalogoHeader({
         refPerfil,
         (snap) => {
           const data = snap.exists() ? snap.data() : null;
-          const url =
-            typeof data?.imagem === "string" ? data.imagem.trim() : "";
+          const url = normalizarUrlImagem(data?.imagem);
           setFotoPerfilFirestore(url);
           setErroLogo(false);
         },
@@ -101,6 +109,7 @@ export default function CatalogoHeader({
 
     return () => {
       window.removeEventListener(PERFIL_UPDATED_EVENT, sincronizarLocal);
+      window.removeEventListener(PHOTO_PROFILE_UPDATED_EVENT, sincronizarLocal);
       window.removeEventListener("storage", sincronizarLocal);
       cancelarCatalogo?.();
       cancelarPerfil();
