@@ -32,7 +32,14 @@ export default function Login(): ReactNode {
   return (
     <main className="flex min-h-screen items-center justify-center md:p-6 sm:p-8">
       <section className="flex w-full max-w-155 flex-col items-center rounded-2xl border border-white/20 bg-white/10 md:px-6 md:py-10 text-center md:shadow-[0_12px_35px_rgba(0,0,0,.2)] backdrop-blur-md max-[480px]:px-4.5 max-[480px]:py-8">
-        <h1 className="mb-3 text-[clamp(1.8rem,3vw,2.7rem)] font-bold leading-tight">
+        <img
+          src="/logo-pag-list.jpg"
+          alt="Logo da plataforma"
+          className="
+          w-40
+        "
+        />
+        <h1 className="mb-3 text-[clamp(1.8rem,3vw,2rem)] font-bold leading-tight">
           Bem-vindo
           <br />
           administradores
