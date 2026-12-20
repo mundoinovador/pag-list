@@ -108,6 +108,8 @@ export default function ScreenCatalogo(): ReactNode {
       const salvo = await salvarConfigCatalogo(form, lojaId);
       setForm(salvo);
       salvarCatalogoLocalStorage(salvo);
+
+      window.dispatchEvent(new Event("catalogoAtualizado"));
     } catch (error) {
       console.error("Erro ao salvar configuração do catálogo:", error);
     } finally {

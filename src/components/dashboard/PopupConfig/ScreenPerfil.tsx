@@ -169,20 +169,6 @@ export default function ScreenPerfil(): ReactNode {
               </span>
             ) : null}
           </div>
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor="nomeLoja" className="text-sm text-gray-700">
-              Nome da loja
-            </label>
-            <input
-              id="nomeLoja"
-              type="text"
-              value={form.nomeLoja}
-              onChange={(e) => atualizarCampo("nomeLoja", e.target.value)}
-              placeholder="Ex.: Loja Central"
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-gray-500"
-            />
-          </div>
         </section>
 
         <section className="flex flex-col gap-3">
@@ -192,7 +178,7 @@ export default function ScreenPerfil(): ReactNode {
 
           <div className="flex flex-col gap-1">
             <label htmlFor="whatsappLoja" className="text-sm text-gray-700">
-              WhatsApp da loja
+              Seu whatsapp
               <br />
               <span className="text-xs font-semibold tracking-wider text-gray-400">
                 Apenas para comunicação B2B

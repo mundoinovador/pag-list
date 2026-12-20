@@ -1,29 +1,45 @@
 import { iniciarDashboard } from "@lib/dashboard";
 import { useEffect, useState, type ReactNode } from "react";
-import ProfileOpt, { PHOTO_PROFILE_EVENT } from "./ProfileOpt";
 import { buscarFotoPerfilCliente, observarUsuario } from "@lib/auth";
+import { buscarConfigCatalogo } from "@lib/catalogo";
+import ProfileOpt from "./ProfileOpt";
 
-const PERFIL_UPDATED_EVENT = "perfilAtualizado";
+const PHOTO_PROFILE_EVENT = "photoProfile";
+const CATALOGO_UPDATED_EVENT = "catalogoAtualizado";
 const TITULO_PADRAO = "Painel Administrativo";
 
 function normalizarFoto(valor: string | null): string | null {
   if (!valor) return null;
+
   const limpa = valor.trim();
+
   if (!limpa || limpa === "null" || limpa === "undefined") return null;
+
   return limpa;
 }
 
 function lerTituloHeader(): string {
   if (typeof window === "undefined") return TITULO_PADRAO;
+
   try {
-    const nomeLoja = window.localStorage.getItem("perfilNomeLoja")?.trim();
+    const raw = localStorage.getItem("catalogoConfig");
+
+    if (raw) {
+      const config = JSON.parse(raw);
+      const titulo = config.tituloTopo?.trim();
+
+      if (titulo) return titulo;
+    }
+
+    const nomeLoja = localStorage.getItem("perfilNomeLoja")?.trim();
     if (nomeLoja) return nomeLoja;
 
-    const nomeUsuario = window.localStorage.getItem("perfilNome")?.trim();
+    const nomeUsuario = localStorage.getItem("perfilNome")?.trim();
     if (nomeUsuario) return nomeUsuario;
   } catch {
     // Ignora falhas de acesso ao storage
   }
+
   return TITULO_PADRAO;
 }
 
@@ -40,9 +56,34 @@ export default function HeaderDashboard({
   useEffect(() => {
     const cleanupDashboard = iniciarDashboard();
 
+    let ativo = true;
+
+    const atualizarTitulo = async () => {
+      setTitulo(lerTituloHeader());
+
+      const lojaId = localStorage.getItem("lojaId");
+
+      if (!lojaId) return;
+
+      try {
+        const config = await buscarConfigCatalogo(lojaId);
+
+        if (!ativo) return;
+
+        const novoTitulo = config.tituloTopo?.trim();
+
+        if (novoTitulo) {
+          setTitulo(novoTitulo);
+        }
+      } catch (error) {
+        console.error("Erro ao atualizar título do catálogo:", error);
+      }
+    };
+
     const cached = normalizarFoto(localStorage.getItem("photoProfile"));
+
     setPhotoProfile(cached);
-    setTitulo(lerTituloHeader());
+    void atualizarTitulo();
 
     const onCustomUpdate = () => {
       const updated = normalizarFoto(localStorage.getItem("photoProfile"));
@@ -50,11 +91,12 @@ export default function HeaderDashboard({
     };
 
     const onPerfilUpdate = () => {
-      setTitulo(lerTituloHeader());
+      void atualizarTitulo();
     };
 
     window.addEventListener(PHOTO_PROFILE_EVENT, onCustomUpdate);
-    window.addEventListener(PERFIL_UPDATED_EVENT, onPerfilUpdate);
+    window.addEventListener("perfilAtualizado", onPerfilUpdate);
+    window.addEventListener(CATALOGO_UPDATED_EVENT, onPerfilUpdate);
     window.addEventListener("storage", onPerfilUpdate);
 
     const unsubscribeAuth = observarUsuario(async (user) => {
@@ -62,7 +104,7 @@ export default function HeaderDashboard({
         localStorage.removeItem("photoProfile");
         setUserEmail("");
         setPhotoProfile(null);
-        setTitulo(lerTituloHeader());
+        setTitulo(TITULO_PADRAO);
         return;
       }
 
@@ -70,7 +112,10 @@ export default function HeaderDashboard({
         setUserEmail(user.email);
       }
 
+      void atualizarTitulo();
+
       const localPhoto = normalizarFoto(localStorage.getItem("photoProfile"));
+
       if (localPhoto) {
         setPhotoProfile(localPhoto);
         return;
@@ -80,6 +125,8 @@ export default function HeaderDashboard({
         const fotoBanco = normalizarFoto(
           await buscarFotoPerfilCliente(user.uid),
         );
+
+        if (!ativo) return;
 
         if (fotoBanco) {
           localStorage.setItem("photoProfile", fotoBanco);
@@ -94,10 +141,13 @@ export default function HeaderDashboard({
     });
 
     return () => {
+      ativo = false;
       cleanupDashboard?.();
       unsubscribeAuth();
+
       window.removeEventListener(PHOTO_PROFILE_EVENT, onCustomUpdate);
-      window.removeEventListener(PERFIL_UPDATED_EVENT, onPerfilUpdate);
+      window.removeEventListener("perfilAtualizado", onPerfilUpdate);
+      window.removeEventListener(CATALOGO_UPDATED_EVENT, onPerfilUpdate);
       window.removeEventListener("storage", onPerfilUpdate);
     };
   }, []);
@@ -163,7 +213,6 @@ export default function HeaderDashboard({
               cursor-pointer
               transition-colors
               duration-300
-
               hover:bg-black
               hover:text-white
             "
@@ -174,7 +223,6 @@ export default function HeaderDashboard({
 
       {/* Mobile */}
       <div className="block min-[601px]:hidden">
-        {/* Menu fullscreen */}
         <nav
           className={`
             fixed
@@ -191,17 +239,10 @@ export default function HeaderDashboard({
             gap-8
             transition-opacity
             duration-300
-
             ${menuOpen ? "opacity-100" : "pointer-events-none opacity-0"}
           `}
         >
-          <p
-            id="authStatus"
-            className="
-              text-white
-              text-sm
-            "
-          />
+          <p id="authStatus" className="text-white text-sm" />
 
           <a
             href="/dashboard"
@@ -243,7 +284,6 @@ export default function HeaderDashboard({
               cursor-pointer
               transition-colors
               duration-300
-
               hover:bg-black
               hover:text-white
             "
@@ -252,7 +292,6 @@ export default function HeaderDashboard({
           </button>
         </nav>
 
-        {/* Hamburger */}
         <button
           onClick={() => setMenuOpen(!menuOpen)}
           className={`
@@ -267,7 +306,6 @@ export default function HeaderDashboard({
             z-20
             transition-transform
             hover:scale-[1.1]
-
             ${menuOpen ? "fixed right-[3%] top-22" : ""}
           `}
         >
@@ -278,7 +316,6 @@ export default function HeaderDashboard({
               bg-[#292929]
               transition-transform
               duration-300
-
               ${menuOpen ? "-translate-y-2 rotate-45 bg-black" : ""}
             `}
           />
@@ -290,7 +327,6 @@ export default function HeaderDashboard({
               bg-black
               transition-opacity
               duration-300
-
               ${menuOpen ? "opacity-0" : ""}
             `}
           />
@@ -302,7 +338,6 @@ export default function HeaderDashboard({
               bg-black
               transition-transform
               duration-300
-
               ${menuOpen ? "-translate-y-7 -rotate-45 bg-black" : ""}
             `}
           />
