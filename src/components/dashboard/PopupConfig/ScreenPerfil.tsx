@@ -243,7 +243,8 @@ export default function ScreenPerfil(): ReactNode {
           </label>
         </section>
 
-        <section className="flex flex-col gap-3">
+        {/* Opções de horário de funcionamento por semana */}
+        {/* <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Operação
           </h3>
@@ -304,7 +305,7 @@ export default function ScreenPerfil(): ReactNode {
               })}
             </div>
           </div>
-        </section>
+        </section> */}
 
         <div className="flex items-center justify-end gap-3 pt-1">
           {statusMsg ? (
