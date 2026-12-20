@@ -25,7 +25,7 @@ function lerTituloHeader(): string {
     const raw = localStorage.getItem("catalogoConfig");
 
     if (raw) {
-      const config = JSON.parse(raw);
+      const config = JSON.parse(raw) as { tituloTopo?: string };
       const titulo = config.tituloTopo?.trim();
 
       if (titulo) return titulo;
@@ -51,7 +51,7 @@ export default function HeaderDashboard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [photoProfile, setPhotoProfile] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string>("");
-  const [titulo, setTitulo] = useState<string>(() => lerTituloHeader());
+  const [titulo, setTitulo] = useState<string>(TITULO_PADRAO);
 
   useEffect(() => {
     const cleanupDashboard = iniciarDashboard();
@@ -59,6 +59,7 @@ export default function HeaderDashboard({
     let ativo = true;
 
     const atualizarTitulo = async () => {
+      if (!ativo) return;
       setTitulo(lerTituloHeader());
 
       const lojaId = localStorage.getItem("lojaId");
@@ -102,13 +103,14 @@ export default function HeaderDashboard({
     const unsubscribeAuth = observarUsuario(async (user) => {
       if (!user) {
         localStorage.removeItem("photoProfile");
+        if (!ativo) return;
         setUserEmail("");
         setPhotoProfile(null);
         setTitulo(TITULO_PADRAO);
         return;
       }
 
-      if (user.email) {
+      if (user.email && ativo) {
         setUserEmail(user.email);
       }
 
@@ -117,7 +119,7 @@ export default function HeaderDashboard({
       const localPhoto = normalizarFoto(localStorage.getItem("photoProfile"));
 
       if (localPhoto) {
-        setPhotoProfile(localPhoto);
+        if (ativo) setPhotoProfile(localPhoto);
         return;
       }
 
@@ -136,7 +138,7 @@ export default function HeaderDashboard({
         }
       } catch (error) {
         console.error("Erro ao buscar foto no banco:", error);
-        setPhotoProfile(null);
+        if (ativo) setPhotoProfile(null);
       }
     });
 
@@ -152,7 +154,6 @@ export default function HeaderDashboard({
     };
   }, []);
 
-  console.log(photoProfile);
   return (
     <header
       className="

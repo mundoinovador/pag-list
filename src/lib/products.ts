@@ -52,8 +52,6 @@ interface AtualizarProduto {
 const REGEX_PRECO_BR =
   /^(?:R\$\s*)?(?:\d{1,3}(?:[.,]\d{3})*|\d+)(?:[.,]\d{1,2})?$/;
 
-// --- Helpers internos ---
-
 function exigirUsuarioLogado() {
   const user = auth.currentUser;
   if (!user) throw new Error("Usuário não autenticado.");
@@ -126,7 +124,17 @@ function mapearProduto(id: string, data: DocumentData): Produto {
   };
 }
 
-// --- Produtos (painel interno) ---
+async function uploadImagemSeValida(
+  imagem: File | null | undefined,
+  contexto: string,
+): Promise<string | null> {
+  if (!imagem || imagem.size === 0) return null;
+  const url = await enviarImagem(imagem);
+  if (!url) {
+    throw new Error(`Falha ao enviar imagem (${contexto}).`);
+  }
+  return url;
+}
 
 export async function listarProdutos(uid?: string): Promise<Produto[]> {
   const alvoId = uid ?? auth.currentUser?.uid;
@@ -153,7 +161,7 @@ export async function salvarProduto({
 }: NovoProduto): Promise<void> {
   const user = exigirUsuarioLogado();
   const precoNormalizado = normalizarPrecoProduto(preco);
-  const urlImagem = imagem ? await enviarImagem(imagem) : null;
+  const urlImagem = await uploadImagemSeValida(imagem, "novo produto");
   const tempoPreparo = normalizarTempoPreparo(tempoPreparoMinutos);
 
   await addDoc(refProdutosCliente(user.uid), {
@@ -188,11 +196,20 @@ export async function atualizarProduto({
   const alteracoes: Record<string, unknown> = {};
 
   if (antigo.nome !== nome) alteracoes.nome = nome;
-  if (normalizarPrecoProduto(antigo.preco) !== precoNormalizado) {
+
+  const precoAnteriorNum = parsearPrecoNumero(antigo.preco);
+  const precoAnteriorNorm =
+    precoAnteriorNum !== null ? precoAnteriorNum.toFixed(2) : null;
+  if (precoAnteriorNorm !== precoNormalizado) {
     alteracoes.preco = precoNormalizado;
   }
+
   if (antigo.descricao !== descricao) alteracoes.descricao = descricao;
-  if (imagem) alteracoes.imagem = await enviarImagem(imagem);
+
+  const novaImagem = await uploadImagemSeValida(imagem, "atualizar produto");
+  if (novaImagem && novaImagem !== antigo.imagem) {
+    alteracoes.imagem = novaImagem;
+  }
 
   const tempoAnterior = normalizarTempoPreparo(antigo.tempoPreparoMinutos);
   const novoTempo =
@@ -225,8 +242,6 @@ export async function excluirProduto(produtoId: string): Promise<void> {
   const user = exigirUsuarioLogado();
   await deleteDoc(doc(refProdutosCliente(user.uid), produtoId));
 }
-
-// --- Catálogo público ---
 
 export async function buscarLojaPorEmail(
   emailFormatado: string,
@@ -268,7 +283,6 @@ export async function buscarProdutoPublicoPorId(
   return produto.oculto ? null : produto;
 }
 
-// --- Perfil da loja ---
 export async function atualizarImagemPerfilLoja({
   imagem,
   lojaId,
@@ -278,11 +292,10 @@ export async function atualizarImagemPerfilLoja({
 }): Promise<string> {
   const user = exigirUsuarioLogado();
   if (!lojaId) throw new Error("ID da loja não informado.");
-  if (!imagem) throw new Error("Nenhuma imagem selecionada.");
 
-  const urlImagem = await enviarImagem(imagem);
+  const urlImagem = await uploadImagemSeValida(imagem, "perfil da loja");
   if (!urlImagem) {
-    throw new Error("Falha ao enviar imagem de perfil.");
+    throw new Error("Nenhuma imagem selecionada.");
   }
 
   const ref = doc(db, "lojas", lojaId, "perfil", "geral");

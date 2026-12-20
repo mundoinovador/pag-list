@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
 import {
   atualizarProduto,
@@ -19,6 +19,15 @@ export default function EditarProdutoMobile() {
   const [tempoPreparo, setTempoPreparo] = useState("");
   const [imagem, setImagem] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const previewRef = useRef<string | null>(null);
+
+  function definirPreview(novaUrl: string | null) {
+    if (previewRef.current && previewRef.current.startsWith("blob:")) {
+      URL.revokeObjectURL(previewRef.current);
+    }
+    previewRef.current = novaUrl;
+    setPreview(novaUrl);
+  }
 
   async function carregarProduto() {
     const id = new URLSearchParams(window.location.search).get("id");
@@ -45,7 +54,7 @@ export default function EditarProdutoMobile() {
           : "",
       );
       setImagem(null);
-      setPreview(resultado.imagem);
+      definirPreview(resultado.imagem);
     } catch (error) {
       console.error("Erro ao carregar produto:", error);
     }
@@ -53,7 +62,7 @@ export default function EditarProdutoMobile() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, () => {
-      carregarProduto();
+      void carregarProduto();
     });
 
     return () => unsubscribe();
@@ -61,14 +70,15 @@ export default function EditarProdutoMobile() {
 
   useEffect(() => {
     return () => {
-      if (preview && preview.startsWith("blob:")) {
-        URL.revokeObjectURL(preview);
+      if (previewRef.current && previewRef.current.startsWith("blob:")) {
+        URL.revokeObjectURL(previewRef.current);
       }
     };
-  }, [preview]);
+  }, []);
 
   function handleImagem(event: ChangeEvent<HTMLInputElement>) {
     const arquivo = event.target.files?.[0];
+    event.target.value = "";
 
     if (!arquivo) {
       setImagem(null);
@@ -76,7 +86,7 @@ export default function EditarProdutoMobile() {
     }
 
     setImagem(arquivo);
-    setPreview(URL.createObjectURL(arquivo));
+    definirPreview(URL.createObjectURL(arquivo));
   }
 
   async function handleSalvar() {
@@ -182,7 +192,7 @@ export default function EditarProdutoMobile() {
         />
 
         <label
-          htmlFor="imagemProduto"
+          htmlFor="imagemEditarProduto"
           className="w-full min-h-36 h-36 shrink-0 border-2 border-dashed border-[#ccc] rounded-[15px] flex justify-center items-center bg-[#fafafa] text-[#777] overflow-hidden cursor-pointer"
         >
           {preview ? (
@@ -197,7 +207,7 @@ export default function EditarProdutoMobile() {
         </label>
 
         <input
-          id="imagemProduto"
+          id="imagemEditarProduto"
           type="file"
           accept="image/*"
           hidden

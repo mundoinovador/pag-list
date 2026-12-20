@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
 import { salvarProduto } from "@lib/products";
 
@@ -9,27 +9,37 @@ export default function NovoProduto() {
   const [tempoPreparo, setTempoPreparo] = useState("");
   const [imagem, setImagem] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const previewRef = useRef<string | null>(null);
 
-  function handleImagem(event: React.ChangeEvent<HTMLInputElement>) {
+  function definirPreview(novaUrl: string | null) {
+    if (previewRef.current && previewRef.current.startsWith("blob:")) {
+      URL.revokeObjectURL(previewRef.current);
+    }
+    previewRef.current = novaUrl;
+    setPreview(novaUrl);
+  }
+
+  function handleImagem(event: ChangeEvent<HTMLInputElement>) {
     const arquivo = event.target.files?.[0];
+    event.target.value = "";
 
     if (!arquivo) {
       setImagem(null);
-      setPreview(null);
+      definirPreview(null);
       return;
     }
 
     setImagem(arquivo);
-    setPreview(URL.createObjectURL(arquivo));
+    definirPreview(URL.createObjectURL(arquivo));
   }
 
   useEffect(() => {
     return () => {
-      if (preview) {
-        URL.revokeObjectURL(preview);
+      if (previewRef.current && previewRef.current.startsWith("blob:")) {
+        URL.revokeObjectURL(previewRef.current);
       }
     };
-  }, [preview]);
+  }, []);
 
   async function handleSalvar() {
     try {
@@ -52,7 +62,7 @@ export default function NovoProduto() {
       setDescricao("");
       setTempoPreparo("");
       setImagem(null);
-      setPreview(null);
+      definirPreview(null);
     } catch (error) {
       console.error(error);
     }
@@ -121,7 +131,7 @@ export default function NovoProduto() {
         />
 
         <label
-          htmlFor="imagemProduto"
+          htmlFor="imagemNovoProduto"
           className="
             upload-box
             w-full
@@ -152,7 +162,7 @@ export default function NovoProduto() {
         </label>
 
         <input
-          id="imagemProduto"
+          id="imagemNovoProduto"
           type="file"
           accept="image/*"
           hidden
