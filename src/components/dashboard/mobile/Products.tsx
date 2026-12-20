@@ -82,7 +82,7 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
   }
 
   return (
-    <section className="card flex flex-col w-full h-[85vh] bg-white md:border md:border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
+    <section className="card flex flex-col w-full h-screen bg-white md:border md:border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
       <div className="card-header flex flex-col mb-4">
         <h2 className="text-lg font-semibold mb-2.5">Produtos</h2>
         <span className="counter w-fit rounded-full bg-slate-100 text-slate-500 text-xs px-2.5 py-1.25">

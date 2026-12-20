@@ -69,7 +69,7 @@ export default function Pedidos(): ReactNode {
   }
 
   return (
-    <section className="card flex flex-col w-full h-[85vh] bg-white border border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
+    <section className="card flex flex-col w-full h-screen bg-white border border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
       <div className="card-header flex flex-col mb-4">
         <h2 className="text-lg font-semibold mb-2.5">Pedidos recebidos</h2>
         <span className="w-fit rounded-full bg-green-100 text-green-700 text-xs px-2.5 py-1.5">

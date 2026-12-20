@@ -60,7 +60,7 @@ export default function NovoProduto() {
   }
 
   return (
-    <section className="card flex flex-col w-full h-[85vh] bg-white border border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
+    <section className="card flex flex-col h-screen w-full bg-white border border-[#cbced3] rounded-2xl p-5 max-[600px]:p-3.75">
       <h2 className="text-lg font-semibold mb-2.5">Novo produto</h2>
 
       <form className="flex flex-col gap-2.5">
