@@ -28,9 +28,7 @@ export function iniciarDashboard() {
     const autorizado = await validarCliente(user);
 
     if (!autorizado) {
-      await logout();
-
-      window.location.href = "/";
+      logoutDashboard();
 
       return;
     }
@@ -38,6 +36,7 @@ export function iniciarDashboard() {
 }
 
 export async function logoutDashboard(): Promise<void> {
+  localStorage.clear();
   await logout();
 
   window.location.href = "/";

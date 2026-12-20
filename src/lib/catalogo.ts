@@ -32,6 +32,8 @@ export interface StatusHorarioLoja {
 export interface CatalogoConfigData {
   tituloTopo: string;
   subtituloTopo: string;
+  logoUrl?: string;
+  exibirLogo?: boolean;
   textoBotaoVer: string;
   exibirBanner: boolean;
   bannerTitulo: string;
@@ -90,6 +92,8 @@ export const HORARIO_ATENDIMENTO_PADRAO: Record<
 export const CATALOGO_PADRAO: CatalogoConfigData = {
   tituloTopo: "",
   subtituloTopo: "Catálogo oficial",
+  logoUrl: "",
+  exibirLogo: true,
   textoBotaoVer: "Ver",
   exibirBanner: true,
   bannerTitulo: "Encontre produtos incríveis",
@@ -142,6 +146,11 @@ function normalizarHora(valor: unknown, fallback: string): string {
   if (typeof valor !== "string") return fallback;
   const limpa = valor.trim();
   return REGEX_HORA.test(limpa) ? limpa : fallback;
+}
+
+function normalizarLogoUrl(valor: unknown): string {
+  if (typeof valor !== "string") return "";
+  return valor.trim().slice(0, 500);
 }
 
 function normalizarHorarioAtendimento(
@@ -200,6 +209,11 @@ export function normalizarConfigCatalogo(
       typeof fonte.subtituloTopo === "string"
         ? fonte.subtituloTopo
         : CATALOGO_PADRAO.subtituloTopo,
+    logoUrl: normalizarLogoUrl(fonte.logoUrl),
+    exibirLogo:
+      typeof fonte.exibirLogo === "boolean"
+        ? fonte.exibirLogo
+        : (CATALOGO_PADRAO.exibirLogo ?? true),
     textoBotaoVer:
       typeof fonte.textoBotaoVer === "string" && fonte.textoBotaoVer.trim()
         ? fonte.textoBotaoVer
@@ -253,6 +267,18 @@ function mapearCatalogoDoc(data?: DocumentData): CatalogoConfigData {
 
   const mesclado: Partial<CatalogoConfigData> = {
     ...fonteCatalogo,
+    logoUrl:
+      typeof fonteCatalogo.logoUrl === "string"
+        ? fonteCatalogo.logoUrl
+        : typeof data.logoUrl === "string"
+          ? data.logoUrl
+          : CATALOGO_PADRAO.logoUrl,
+    exibirLogo:
+      typeof fonteCatalogo.exibirLogo === "boolean"
+        ? fonteCatalogo.exibirLogo
+        : typeof data.exibirLogo === "boolean"
+          ? data.exibirLogo
+          : CATALOGO_PADRAO.exibirLogo,
     fechadoManualmente:
       typeof fonteCatalogo.fechadoManualmente === "boolean"
         ? fonteCatalogo.fechadoManualmente
@@ -349,6 +375,8 @@ export async function salvarConfigCatalogo(
   const payload: CatalogoConfigData = {
     tituloTopo: config.tituloTopo.trim().slice(0, 60),
     subtituloTopo: config.subtituloTopo.trim().slice(0, 80),
+    logoUrl: normalizarLogoUrl(config.logoUrl),
+    exibirLogo: config.exibirLogo ?? true,
     textoBotaoVer: (config.textoBotaoVer.trim() || "Ver").slice(0, 20),
     exibirBanner: Boolean(config.exibirBanner),
     bannerTitulo: config.bannerTitulo.trim().slice(0, 80),

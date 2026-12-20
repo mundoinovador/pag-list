@@ -7,17 +7,30 @@ import {
 } from "@lib/catalogo";
 
 const STORAGE_KEY_CATALOGO = "catalogoConfig";
+const STORAGE_KEY_PHOTO_PROFILE = "photoProfile";
 const REGEX_HEX = /^#[0-9A-Fa-f]{6}$/;
+
+function lerPhotoProfileLocalStorage(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (localStorage.getItem(STORAGE_KEY_PHOTO_PROFILE) ?? "").trim();
+  } catch {
+    return "";
+  }
+}
 
 function carregarCatalogoLocalStorage(): CatalogoConfigData {
   const raw = localStorage.getItem(STORAGE_KEY_CATALOGO);
-  if (!raw) return { ...CATALOGO_PADRAO };
+  if (!raw) {
+    return { ...CATALOGO_PADRAO, exibirLogo: true };
+  }
 
   try {
     const parsed = JSON.parse(raw) as Partial<CatalogoConfigData>;
     return {
       ...CATALOGO_PADRAO,
       ...parsed,
+      exibirLogo: parsed.exibirLogo ?? true,
       colunasDesktop:
         parsed.colunasDesktop === "2" ||
         parsed.colunasDesktop === "3" ||
@@ -26,7 +39,7 @@ function carregarCatalogoLocalStorage(): CatalogoConfigData {
           : CATALOGO_PADRAO.colunasDesktop,
     };
   } catch {
-    return { ...CATALOGO_PADRAO };
+    return { ...CATALOGO_PADRAO, exibirLogo: true };
   }
 }
 
@@ -37,24 +50,36 @@ function salvarCatalogoLocalStorage(dados: CatalogoConfigData): void {
 export default function ScreenCatalogo(): ReactNode {
   const [form, setForm] = useState<CatalogoConfigData>(CATALOGO_PADRAO);
   const [lojaId, setLojaId] = useState<string>("");
+  const [photoProfile, setPhotoProfile] = useState<string>("");
+  const [erroLogo, setErroLogo] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
     const id = localStorage.getItem("lojaId") ?? "";
     setLojaId(id);
+    setPhotoProfile(lerPhotoProfileLocalStorage());
     setForm(carregarCatalogoLocalStorage());
 
     if (!id) return;
 
     void buscarConfigCatalogo(id)
       .then((dadosBanco) => {
-        setForm(dadosBanco);
-        salvarCatalogoLocalStorage(dadosBanco);
+        setForm((prev) => {
+          const mesclado: CatalogoConfigData = {
+            ...dadosBanco,
+            exibirLogo: dadosBanco.exibirLogo ?? prev.exibirLogo ?? true,
+          };
+          salvarCatalogoLocalStorage(mesclado);
+          return mesclado;
+        });
       })
       .catch((error) => {
         console.error("Erro ao buscar configuração do catálogo:", error);
       });
   }, []);
+
+  const mostrarLogoNoCabecalho =
+    (form.exibirLogo ?? true) && Boolean(photoProfile) && !erroLogo;
 
   const validacoes = useMemo(() => {
     const tituloValido = form.tituloTopo.trim().length <= 60;
@@ -93,6 +118,9 @@ export default function ScreenCatalogo(): ReactNode {
     campo: K,
     valor: CatalogoConfigData[K],
   ): void {
+    if (campo === "exibirLogo") {
+      setErroLogo(false);
+    }
     setForm((prev) => {
       const proximo: CatalogoConfigData = { ...prev, [campo]: valor };
       salvarCatalogoLocalStorage(proximo);
@@ -138,6 +166,36 @@ export default function ScreenCatalogo(): ReactNode {
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Identidade do catálogo
           </h3>
+
+          <label className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 cursor-pointer">
+            <span>Exibir logo no cabeçalho do catálogo</span>
+            <input
+              type="checkbox"
+              checked={form.exibirLogo ?? true}
+              onChange={(e) => atualizarCampo("exibirLogo", e.target.checked)}
+              className="h-4 w-4 accent-black"
+            />
+          </label>
+
+          <div className="flex items-center gap-3.5 rounded-lg border border-gray-200 bg-white p-3">
+            {mostrarLogoNoCabecalho ? (
+              <img
+                src={photoProfile}
+                alt={form.tituloTopo.trim() || "Logo do catálogo"}
+                onError={() => setErroLogo(true)}
+                className="h-12 w-12 shrink-0 rounded-full object-cover"
+              />
+            ) : null}
+
+            <div className="min-w-0">
+              <p className="truncate text-lg font-semibold text-slate-900">
+                {form.tituloTopo.trim() || "Comida com amor"}
+              </p>
+              <p className="truncate text-sm text-slate-500">
+                {form.subtituloTopo.trim() || "Catálogo oficial"}
+              </p>
+            </div>
+          </div>
 
           <div className="flex flex-col gap-1">
             <label htmlFor="tituloTopo" className="text-sm text-gray-700">

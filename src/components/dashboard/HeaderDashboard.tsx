@@ -152,6 +152,7 @@ export default function HeaderDashboard({
     };
   }, []);
 
+  console.log(photoProfile);
   return (
     <header
       className="
@@ -177,7 +178,15 @@ export default function HeaderDashboard({
                 }}
               />
             ) : (
-              <span>{userEmail[0]?.toUpperCase() || "?"}</span>
+              <img
+                src={"/logo-pag-list.jpg"}
+                alt="Foto de perfil"
+                className="w-full h-full object-cover"
+                onError={() => {
+                  localStorage.removeItem("photoProfile");
+                  setPhotoProfile(null);
+                }}
+              />
             )}
           </div>
 

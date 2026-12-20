@@ -1,12 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { doc, onSnapshot } from "firebase/firestore";
+import { db } from "@lib/firebase";
 import {
   CATALOGO_PADRAO,
   lerCacheCatalogo,
   obterEstilosCatalogo,
+  ouvirConfigCatalogo,
   type CatalogoConfigData,
 } from "@lib/catalogo";
 
 export const PERFIL_UPDATED_EVENT = "perfilAtualizado";
+const STORAGE_KEY_PHOTO_PROFILE = "photoProfile";
 
 function lerNomeLojaPreferencial(lojaFallback: string): string {
   if (typeof window === "undefined") return lojaFallback;
@@ -20,6 +24,17 @@ function lerNomeLojaPreferencial(lojaFallback: string): string {
     // Ignora falhas de acesso ao storage
   }
   return lojaFallback;
+}
+
+function lerPhotoProfileLocalStorage(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (
+      window.localStorage.getItem(STORAGE_KEY_PHOTO_PROFILE) ?? ""
+    ).trim();
+  } catch {
+    return "";
+  }
 }
 
 export default function CatalogoHeader({
@@ -38,26 +53,57 @@ export default function CatalogoHeader({
     null,
   );
   const [nomePerfil, setNomePerfil] = useState<string>(loja);
+  const [fotoPerfilFirestore, setFotoPerfilFirestore] = useState<string>("");
+  const [fotoLocal, setFotoLocal] = useState<string>("");
+  const [erroLogo, setErroLogo] = useState(false);
 
   useEffect(() => {
     setMontado(true);
 
+    const sincronizarLocal = () => {
+      setNomePerfil(lerNomeLojaPreferencial(loja));
+      setFotoLocal(lerPhotoProfileLocalStorage());
+      setErroLogo(false);
+    };
+    sincronizarLocal();
+
+    window.addEventListener(PERFIL_UPDATED_EVENT, sincronizarLocal);
+    window.addEventListener("storage", sincronizarLocal);
+
+    let cancelarCatalogo: (() => void) | undefined;
     if (!config) {
       const cache = lerCacheCatalogo(lojaId);
       if (cache) {
         setConfigLocal(cache);
       }
+      cancelarCatalogo = ouvirConfigCatalogo(lojaId, (novaConfig) => {
+        setConfigLocal(novaConfig);
+      });
     }
 
-    const sincronizar = () => setNomePerfil(lerNomeLojaPreferencial(loja));
-    sincronizar();
-
-    window.addEventListener(PERFIL_UPDATED_EVENT, sincronizar);
-    window.addEventListener("storage", sincronizar);
+    let cancelarPerfil = () => {};
+    if (lojaId) {
+      const refPerfil = doc(db, "lojas", lojaId, "perfil", "geral");
+      cancelarPerfil = onSnapshot(
+        refPerfil,
+        (snap) => {
+          const data = snap.exists() ? snap.data() : null;
+          const url =
+            typeof data?.imagem === "string" ? data.imagem.trim() : "";
+          setFotoPerfilFirestore(url);
+          setErroLogo(false);
+        },
+        (error) => {
+          console.error("Erro ao ouvir imagem de perfil da loja:", error);
+        },
+      );
+    }
 
     return () => {
-      window.removeEventListener(PERFIL_UPDATED_EVENT, sincronizar);
-      window.removeEventListener("storage", sincronizar);
+      window.removeEventListener(PERFIL_UPDATED_EVENT, sincronizarLocal);
+      window.removeEventListener("storage", sincronizarLocal);
+      cancelarCatalogo?.();
+      cancelarPerfil();
     };
   }, [loja, lojaId, config]);
 
@@ -69,6 +115,12 @@ export default function CatalogoHeader({
     : configEfetiva.tituloTopo.trim() || nomePerfil;
   const subtituloExibido =
     configEfetiva.subtituloTopo.trim() || CATALOGO_PADRAO.subtituloTopo;
+  const srcLogo = fotoPerfilFirestore || (montado ? fotoLocal : "");
+  const exibirLogo =
+    montado &&
+    (configEfetiva.exibirLogo ?? true) &&
+    Boolean(srcLogo) &&
+    !erroLogo;
 
   return (
     <header
@@ -94,26 +146,37 @@ export default function CatalogoHeader({
           py-5
         "
       >
-        <div>
-          <h1
-            className="
-              text-2xl
-              font-semibold
-              tracking-tight
-              text-slate-950
-            "
-          >
-            {tituloExibido}
-          </h1>
+        <div className="flex items-center gap-3.5">
+          {exibirLogo && (
+            <img
+              src={srcLogo}
+              alt={tituloExibido || "Logo da loja"}
+              onError={() => setErroLogo(true)}
+              className="h-12 w-12 shrink-0 rounded-full object-cover"
+            />
+          )}
 
-          <p
-            className="
-              text-sm
-              text-slate-500
-            "
-          >
-            {subtituloExibido}
-          </p>
+          <div>
+            <h1
+              className="
+                text-2xl
+                font-semibold
+                tracking-tight
+                text-slate-950
+              "
+            >
+              {tituloExibido}
+            </h1>
+
+            <p
+              className="
+                text-sm
+                text-slate-500
+              "
+            >
+              {subtituloExibido}
+            </p>
+          </div>
         </div>
 
         {configEfetiva.mostrarCarrinho && (
