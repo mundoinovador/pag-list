@@ -202,42 +202,34 @@ export default function HeaderDashboard({
       </ProfileOpt>
 
       {/* Desktop */}
-      <div
-        className="
-          flex
-          flex-col
-          items-end
-          gap-1.5
-          max-[600px]:hidden
-        "
-      >
+      <div className="hidden min-[601px]:flex flex-col items-end gap-1.5">
         <button
+          type="button"
           onClick={logoutEvent}
           className="
-              border
-              border-black
-              text-black-950
-              rounded-[10px]
-              px-8
-              py-3
-              cursor-pointer
-              transition-colors
-              duration-300
-              hover:bg-black
-              hover:text-white
-            "
+            border
+            border-black
+            text-black-950
+            rounded-[10px]
+            px-8
+            py-3
+            cursor-pointer
+            transition-colors
+            duration-300
+            hover:bg-black
+            hover:text-white
+          "
         >
           Sair
         </button>
       </div>
 
       {/* Mobile */}
-      <div className="block min-[601px]:hidden">
+      <div className="flex min-[601px]:hidden items-center">
         <nav
           className={`
             fixed
-            top-0
-            right-0
+            inset-0
             z-10
             h-screen
             w-screen
@@ -256,34 +248,42 @@ export default function HeaderDashboard({
 
           <a
             href="/dashboard"
-            className="text-2xl! hover:underline hover:font-bold! transition duration-200 sm:text-sm! md:text-lg!"
+            onClick={() => setMenuOpen(false)}
+            className="text-2xl hover:underline hover:font-bold transition duration-200"
           >
             Pedidos
           </a>
 
           <a
             href="/dashboard/produtos"
-            className="text-2xl! hover:underline hover:font-bold! transition duration-200 sm:text-sm! md:text-lg!"
+            onClick={() => setMenuOpen(false)}
+            className="text-2xl hover:underline hover:font-bold transition duration-200"
           >
             Produtos
           </a>
 
           <a
             href="/dashboard/novo-produto"
-            className="text-2xl! hover:underline hover:font-bold! transition duration-200 sm:text-sm! md:text-lg!"
+            onClick={() => setMenuOpen(false)}
+            className="text-2xl hover:underline hover:font-bold transition duration-200"
           >
             Novo produto
           </a>
 
           <a
             href="/dashboard/qrcode"
-            className="text-2xl! hover:underline hover:font-bold! transition duration-200 sm:text-sm! md:text-lg!"
+            onClick={() => setMenuOpen(false)}
+            className="text-2xl hover:underline hover:font-bold transition duration-200"
           >
             Qrcode cliente
           </a>
 
           <button
-            onClick={logoutEvent}
+            type="button"
+            onClick={async () => {
+              setMenuOpen(false);
+              await logoutEvent();
+            }}
             className="
               border
               border-black
@@ -303,7 +303,10 @@ export default function HeaderDashboard({
         </nav>
 
         <button
-          onClick={() => setMenuOpen(!menuOpen)}
+          type="button"
+          aria-label="Abrir ou fechar menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((prev) => !prev)}
           className={`
             flex
             w-10
@@ -316,7 +319,7 @@ export default function HeaderDashboard({
             z-20
             transition-transform
             hover:scale-[1.1]
-            ${menuOpen ? "fixed right-[3%] top-22" : ""}
+            ${menuOpen ? "fixed right-4 top-6" : ""}
           `}
         >
           <span
@@ -326,7 +329,7 @@ export default function HeaderDashboard({
               bg-[#292929]
               transition-transform
               duration-300
-              ${menuOpen ? "-translate-y-2 rotate-45 bg-black" : ""}
+              ${menuOpen ? "translate-y-2.5 rotate-45 bg-black" : ""}
             `}
           />
 
@@ -348,7 +351,7 @@ export default function HeaderDashboard({
               bg-black
               transition-transform
               duration-300
-              ${menuOpen ? "-translate-y-7 -rotate-45 bg-black" : ""}
+              ${menuOpen ? "-translate-y-2.5 -rotate-45 bg-black" : ""}
             `}
           />
         </button>
