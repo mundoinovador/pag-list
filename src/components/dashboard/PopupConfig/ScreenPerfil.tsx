@@ -46,11 +46,9 @@ export default function ScreenPerfil(): ReactNode {
 
   const validacoes = useMemo(() => {
     const nomeTrim = form.nome.trim();
-    const lojaTrim = form.nomeLoja.trim();
     const whatsTrim = form.whatsapp.trim();
 
     const nomeValido = nomeTrim.length > 0 && REGEX_DOIS_NOMES.test(nomeTrim);
-    const lojaValida = lojaTrim.length > 0;
     const whatsappValido =
       whatsTrim.length > 0 && REGEX_WHATSAPP_BR.test(whatsTrim);
 
@@ -65,7 +63,7 @@ export default function ScreenPerfil(): ReactNode {
           : "",
       podeAtivarWhatsapp: whatsappValido,
       formularioValido:
-        nomeValido && lojaValida && (whatsTrim.length === 0 || whatsappValido),
+        nomeValido && (whatsTrim.length === 0 || whatsappValido),
     };
   }, [form]);
 
@@ -230,6 +228,7 @@ export default function ScreenPerfil(): ReactNode {
         </section>
 
         {/* Opções de horário de funcionamento por semana */}
+
         {/* <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Operação
@@ -300,7 +299,7 @@ export default function ScreenPerfil(): ReactNode {
           <button
             type="submit"
             disabled={!validacoes.formularioValido || salvando}
-            className="rounded-lg bg-black px-5 py-2 text-sm text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded-lg bg-black px-5 py-2 text-sm text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
           >
             {salvando ? "Salvando..." : "Salvar alterações"}
           </button>
