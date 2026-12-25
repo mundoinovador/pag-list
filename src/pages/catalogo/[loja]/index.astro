@@ -1,7 +1,7 @@
 ---
 import Layout from "@layouts/Layout.astro";
 import CatalogoProdutos from "@components/catalogo/public/CatalogoProdutos";
-
+import { buscarConfigCatalogo } from "@lib/catalogo";
 import {
   listarProdutosPublicos,
   resolverLojaPublica,
@@ -13,7 +13,10 @@ if (!loja) {
   return Astro.redirect("/404");
 }
 
-const produtos = await listarProdutosPublicos(loja.id);
+const [produtos, configInicial] = await Promise.all([
+  listarProdutosPublicos(loja.id),
+  buscarConfigCatalogo(loja.id),
+]);
 ---
 
 <Layout>
@@ -21,6 +24,7 @@ const produtos = await listarProdutosPublicos(loja.id);
     loja={loja.nome}
     lojaId={loja.id}
     produtos={produtos}
+    configInicial={configInicial}
     client:load
   />
 </Layout>

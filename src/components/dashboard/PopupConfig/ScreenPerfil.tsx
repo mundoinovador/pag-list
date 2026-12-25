@@ -17,6 +17,52 @@ import {
 
 export const PERFIL_UPDATED_EVENT = "perfilAtualizado";
 
+const HORARIO_DIA_PADRAO: HorarioDia = {
+  aberto: false,
+  abre: "08:00",
+  fecha: "18:00",
+};
+
+function normalizarHorarios(
+  fonte?: PerfilConfigData["horarios"] | null,
+): Record<DiaSemanaChave, HorarioDia> {
+  return DIAS_SEMANA.reduce(
+    (acc, { chave }) => {
+      const base = PERFIL_INICIAL.horarios?.[chave] ?? HORARIO_DIA_PADRAO;
+      const bruto = fonte?.[chave];
+      acc[chave] = {
+        aberto: typeof bruto?.aberto === "boolean" ? bruto.aberto : base.aberto,
+        abre:
+          typeof bruto?.abre === "string" && bruto.abre.trim()
+            ? bruto.abre
+            : base.abre,
+        fecha:
+          typeof bruto?.fecha === "string" && bruto.fecha.trim()
+            ? bruto.fecha
+            : base.fecha,
+      };
+      return acc;
+    },
+    {} as Record<DiaSemanaChave, HorarioDia>,
+  );
+}
+
+function normalizarPerfil(
+  dados?: Partial<PerfilConfigData> | null,
+): PerfilConfigData {
+  return {
+    ...PERFIL_INICIAL,
+    ...dados,
+    nome: typeof dados?.nome === "string" ? dados.nome : PERFIL_INICIAL.nome,
+    whatsapp:
+      typeof dados?.whatsapp === "string"
+        ? dados.whatsapp
+        : PERFIL_INICIAL.whatsapp,
+    receberPedidosWhatsapp: Boolean(dados?.receberPedidosWhatsapp),
+    horarios: normalizarHorarios(dados?.horarios),
+  };
+}
+
 function notificarPerfilAtualizado(): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(PERFIL_UPDATED_EVENT));
@@ -24,18 +70,33 @@ function notificarPerfilAtualizado(): void {
 }
 
 export default function ScreenPerfil(): ReactNode {
-  const [form, setForm] = useState<PerfilConfigData>(PERFIL_INICIAL);
+  const [form, setForm] = useState<PerfilConfigData>(() =>
+    normalizarPerfil(PERFIL_INICIAL),
+  );
   const [salvando, setSalvando] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string>("");
+  const [usarHorarioAtendimento, setUsarHorarioAtendimento] =
+    useState<boolean>(false);
 
   useEffect(() => {
-    setForm(carregarPerfilLocalStorage());
+    const local = normalizarPerfil(carregarPerfilLocalStorage());
+    setForm(local);
+    setUsarHorarioAtendimento(
+      Object.values(local.horarios ?? {}).some((h) => Boolean(h?.aberto)),
+    );
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (!user) return;
       void buscarPerfilUsuario(user.uid)
         .then((dados) => {
-          setForm(dados);
+          const normalizado = normalizarPerfil(dados);
+          setForm(normalizado);
+          salvarPerfilLocalStorage(normalizado);
+          setUsarHorarioAtendimento(
+            Object.values(normalizado.horarios ?? {}).some((h) =>
+              Boolean(h?.aberto),
+            ),
+          );
           notificarPerfilAtualizado();
         })
         .catch((error) => console.error("Erro ao carregar perfil:", error));
@@ -48,13 +109,13 @@ export default function ScreenPerfil(): ReactNode {
     const nomeTrim = form.nome.trim();
     const whatsTrim = form.whatsapp.trim();
 
-    const nomeValido = nomeTrim.length > 0 && REGEX_DOIS_NOMES.test(nomeTrim);
+    const nomeValido = nomeTrim.length === 0 || REGEX_DOIS_NOMES.test(nomeTrim);
     const whatsappValido =
       whatsTrim.length > 0 && REGEX_WHATSAPP_BR.test(whatsTrim);
 
     return {
       nomeErro:
-        nomeTrim.length > 0 && !nomeValido
+        nomeTrim.length > 0 && !REGEX_DOIS_NOMES.test(nomeTrim)
           ? "Informe pelo menos dois nomes (nome e sobrenome)."
           : "",
       whatsappErro:
@@ -88,6 +149,31 @@ export default function ScreenPerfil(): ReactNode {
     });
   }
 
+  function alternarHorarioAtendimento(ativo: boolean): void {
+    setStatusMsg("");
+    setUsarHorarioAtendimento(ativo);
+
+    if (!ativo) {
+      setForm((prev) => {
+        const horariosZerados = DIAS_SEMANA.reduce(
+          (acc, { chave }) => {
+            const atual = prev.horarios?.[chave] ?? HORARIO_DIA_PADRAO;
+            acc[chave] = { ...atual, aberto: false };
+            return acc;
+          },
+          {} as Record<DiaSemanaChave, HorarioDia>,
+        );
+
+        const proximo: PerfilConfigData = {
+          ...prev,
+          horarios: horariosZerados,
+        };
+        salvarPerfilLocalStorage(proximo);
+        return proximo;
+      });
+    }
+  }
+
   function atualizarHorario(
     dia: DiaSemanaChave,
     campo: keyof HorarioDia,
@@ -95,12 +181,13 @@ export default function ScreenPerfil(): ReactNode {
   ): void {
     setStatusMsg("");
     setForm((prev) => {
+      const atual = prev.horarios?.[dia] ?? HORARIO_DIA_PADRAO;
       const proximo: PerfilConfigData = {
         ...prev,
         horarios: {
           ...prev.horarios,
           [dia]: {
-            ...prev.horarios[dia],
+            ...atual,
             [campo]: valor,
           },
         },
@@ -111,12 +198,13 @@ export default function ScreenPerfil(): ReactNode {
     });
   }
 
-  async function handleSalvarBanco(): Promise<void> {
+  async function handleSalvarBanco(payload: PerfilConfigData): Promise<void> {
     try {
       setSalvando(true);
       setStatusMsg("");
-      const salvo = await salvarPerfilUsuario(form);
+      const salvo = normalizarPerfil(await salvarPerfilUsuario(payload));
       setForm(salvo);
+      salvarPerfilLocalStorage(salvo);
       notificarPerfilAtualizado();
       setStatusMsg("Alterações salvas.");
     } catch (error) {
@@ -129,9 +217,10 @@ export default function ScreenPerfil(): ReactNode {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    salvarPerfilLocalStorage(form);
+    const payload = normalizarPerfil(form);
+    salvarPerfilLocalStorage(payload);
     notificarPerfilAtualizado();
-    void handleSalvarBanco();
+    void handleSalvarBanco(payload);
   }
 
   return (
@@ -228,29 +317,44 @@ export default function ScreenPerfil(): ReactNode {
         </section>
 
         {/* Opções de horário de funcionamento por semana */}
-
-        {/* <section className="flex flex-col gap-3">
+        <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Operação
           </h3>
 
-          <div className="flex flex-col gap-2">
-            <span className="text-sm text-gray-700">
-              Horário de funcionamento
-            </span>
+          <label
+            htmlFor="usarHorarioAtendimento"
+            className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 cursor-pointer"
+          >
+            <div className="flex flex-col">
+              <span>Definir horário de atendimento (opcional)</span>
+              <span className="text-xs text-gray-400">
+                Configure abertura e fechamento para cada dia da semana
+              </span>
+            </div>
 
+            <input
+              id="usarHorarioAtendimento"
+              type="checkbox"
+              checked={usarHorarioAtendimento}
+              onChange={(e) => alternarHorarioAtendimento(e.target.checked)}
+              className="h-4 w-4 accent-black"
+            />
+          </label>
+
+          {usarHorarioAtendimento ? (
             <div className="flex flex-col gap-2">
               {DIAS_SEMANA.map(({ chave, label }) => {
-                const dia = form.horarios[chave];
+                const dia = form.horarios?.[chave] ?? HORARIO_DIA_PADRAO;
 
                 return (
                   <div
                     key={chave}
-                    className={`flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm ${
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm ${
                       dia.aberto ? "text-gray-700" : "opacity-60 text-gray-400"
                     }`}
                   >
-                    <label className="flex items-center gap-2 min-w-24 cursor-pointer">
+                    <label className="flex items-center gap-2 min-w-28 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={dia.aberto}
@@ -266,6 +370,7 @@ export default function ScreenPerfil(): ReactNode {
                       <div className="flex items-center gap-2">
                         <input
                           type="time"
+                          aria-label={`Horário de abertura de ${label}`}
                           value={dia.abre}
                           onChange={(e) =>
                             atualizarHorario(chave, "abre", e.target.value)
@@ -275,6 +380,7 @@ export default function ScreenPerfil(): ReactNode {
                         <span className="text-xs text-gray-400">às</span>
                         <input
                           type="time"
+                          aria-label={`Horário de fechamento de ${label}`}
                           value={dia.fecha}
                           onChange={(e) =>
                             atualizarHorario(chave, "fecha", e.target.value)
@@ -289,8 +395,8 @@ export default function ScreenPerfil(): ReactNode {
                 );
               })}
             </div>
-          </div>
-        </section> */}
+          ) : null}
+        </section>
 
         <div className="flex items-center justify-end gap-3 pt-1">
           {statusMsg ? (

@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { onAuthStateChanged } from "firebase/auth";
-import { auth } from "@lib/firebase";
+import { collection, onSnapshot, type DocumentData } from "firebase/firestore";
+import { auth, db } from "@lib/firebase";
 import {
   alternarOcultoProduto,
+  EVENTO_PRODUTOS_ATUALIZADOS,
   listarProdutos,
+  normalizarPrecoProduto,
   type Produto,
 } from "@lib/products";
 import EditarProdutoDialog from "../EditarProdutoDialog";
@@ -15,6 +24,29 @@ interface ProdutosProps {
 function lerLojaId(): string | undefined {
   if (typeof window === "undefined") return undefined;
   return window.localStorage.getItem("lojaId")?.trim() || undefined;
+}
+
+function mapearProdutoSnapshot(id: string, data: DocumentData): Produto {
+  let precoFormatado = "0.00";
+  try {
+    precoFormatado = normalizarPrecoProduto(data.preco);
+  } catch {
+    precoFormatado = "0.00";
+  }
+
+  return {
+    id,
+    nome: String(data.nome ?? ""),
+    preco: precoFormatado,
+    descricao: String(data.descricao ?? ""),
+    imagem: typeof data.imagem === "string" ? data.imagem : null,
+    tempoPreparoMinutos:
+      typeof data.tempoPreparoMinutos === "number" &&
+      data.tempoPreparoMinutos > 0
+        ? Math.round(data.tempoPreparoMinutos)
+        : null,
+    oculto: Boolean(data.oculto),
+  };
 }
 
 export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
@@ -29,60 +61,134 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
   const reqSeqRef = useRef(0);
   const autenticadoRef = useRef(false);
 
-  async function carregarProdutos(
-    temUsuario = autenticadoRef.current,
-  ): Promise<void> {
-    const seq = ++reqSeqRef.current;
+  const carregarProdutos = useCallback(
+    async (
+      temUsuario = autenticadoRef.current,
+      exibirLoading = true,
+    ): Promise<void> => {
+      const seq = ++reqSeqRef.current;
 
-    if (!temUsuario) {
-      setProdutos([]);
-      setErro(null);
-      setCarregando(false);
-      return;
-    }
-
-    const lojaId = lerLojaId() ?? auth.currentUser?.uid;
-    if (!lojaId) {
-      setProdutos([]);
-      setErro("Loja não identificada.");
-      setCarregando(false);
-      return;
-    }
-
-    try {
-      setCarregando(true);
-      setErro(null);
-      const resultado = await listarProdutos(lojaId);
-      if (seq !== reqSeqRef.current) return;
-      setProdutos(resultado);
-    } catch (error) {
-      if (seq !== reqSeqRef.current) return;
-      console.error("Erro ao carregar produtos:", error);
-      setErro("Não foi possível carregar os produtos.");
-    } finally {
-      if (seq === reqSeqRef.current) {
+      if (!temUsuario) {
+        setProdutos([]);
+        setErro(null);
         setCarregando(false);
+        return;
       }
-    }
-  }
+
+      const lojaId = lerLojaId() ?? auth.currentUser?.uid;
+      if (!lojaId) {
+        setProdutos([]);
+        setErro("Loja não identificada.");
+        setCarregando(false);
+        return;
+      }
+
+      try {
+        if (exibirLoading) setCarregando(true);
+        setErro(null);
+        const resultado = await listarProdutos(lojaId);
+        if (seq !== reqSeqRef.current) return;
+        setProdutos(resultado);
+      } catch (error) {
+        if (seq !== reqSeqRef.current) return;
+        console.error("Erro ao carregar produtos:", error);
+        setErro("Não foi possível carregar os produtos.");
+      } finally {
+        if (seq === reqSeqRef.current) {
+          setCarregando(false);
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      autenticadoRef.current = Boolean(user);
-      void carregarProdutos(Boolean(user));
+    let cancelarSnapshot: (() => void) | undefined;
+
+    const pararSnapshot = () => {
+      cancelarSnapshot?.();
+      cancelarSnapshot = undefined;
+    };
+
+    const iniciarSnapshot = (lojaId: string) => {
+      pararSnapshot();
+      const ref = collection(db, "lojas", lojaId, "produtos");
+
+      cancelarSnapshot = onSnapshot(
+        ref,
+        (snap) => {
+          reqSeqRef.current += 1;
+          setErro(null);
+          setProdutos(
+            snap.docs.map((d) => mapearProdutoSnapshot(d.id, d.data())),
+          );
+          setCarregando(false);
+        },
+        (error) => {
+          console.error("Erro no listener de produtos:", error);
+          void carregarProdutos(true, false);
+        },
+      );
+    };
+
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      const logado = Boolean(user);
+      autenticadoRef.current = logado;
+
+      if (!logado) {
+        pararSnapshot();
+        reqSeqRef.current += 1;
+        setProdutos([]);
+        setErro(null);
+        setCarregando(false);
+        return;
+      }
+
+      const lojaId = lerLojaId() ?? user?.uid;
+      if (!lojaId) {
+        void carregarProdutos(true, true);
+        return;
+      }
+
+      setCarregando(true);
+      iniciarSnapshot(lojaId);
     });
 
-    return () => {
-      reqSeqRef.current += 1;
-      unsubscribe();
+    const onProdutosAtualizados = () => {
+      if (!autenticadoRef.current) return;
+      const lojaId = lerLojaId() ?? auth.currentUser?.uid;
+      if (lojaId) iniciarSnapshot(lojaId);
+      void carregarProdutos(true, false);
     };
-  }, []);
+
+    const onVisibilidade = () => {
+      if (document.visibilityState === "visible" && autenticadoRef.current) {
+        void carregarProdutos(true, false);
+      }
+    };
+
+    window.addEventListener(EVENTO_PRODUTOS_ATUALIZADOS, onProdutosAtualizados);
+    window.addEventListener("pageshow", onProdutosAtualizados);
+    document.addEventListener("visibilitychange", onVisibilidade);
+
+    return () => {
+      pararSnapshot();
+      reqSeqRef.current += 1;
+      unsubscribeAuth();
+      window.removeEventListener(
+        EVENTO_PRODUTOS_ATUALIZADOS,
+        onProdutosAtualizados,
+      );
+      window.removeEventListener("pageshow", onProdutosAtualizados);
+      document.removeEventListener("visibilitychange", onVisibilidade);
+    };
+  }, [carregarProdutos]);
 
   useEffect(() => {
     if (atualizar > 0) {
-      void carregarProdutos();
+      void carregarProdutos(undefined, false);
     }
-  }, [atualizar]);
+  }, [atualizar, carregarProdutos]);
 
   async function handleAlternarOculto(
     event: React.MouseEvent<HTMLButtonElement>,
@@ -196,7 +302,7 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
           setDialogAberto(false);
           setProdutoSelecionado(null);
         }}
-        atualizarLista={() => void carregarProdutos()}
+        atualizarLista={() => void carregarProdutos(undefined, false)}
       />
     </section>
   );

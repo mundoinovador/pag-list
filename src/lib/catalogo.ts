@@ -62,7 +62,9 @@ export interface EstilosCatalogoPublico {
   };
 }
 
-const REGEX_HEX = /^#[0-9A-Fa-f]{6}$/;
+const REGEX_HEX_6 = /^#[0-9A-Fa-f]{6}$/;
+const REGEX_HEX_3 = /^[0-9A-Fa-f]{3}$/;
+const REGEX_HEX_6_SEM_HASH = /^[0-9A-Fa-f]{6}$/;
 const REGEX_HORA = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const CACHE_PREFIX = "catalogoConfig:";
 
@@ -116,30 +118,53 @@ function exigirUsuarioLogado() {
   return user;
 }
 
+function lerLojaIdStorage(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const valor = window.localStorage.getItem("lojaId")?.trim();
+    return valor || null;
+  } catch {
+    return null;
+  }
+}
+
 function exigirLojaId(lojaId?: string): string {
-  const direto = (lojaId ?? "").trim();
+  const direto = lojaId?.trim();
   if (direto) return direto;
 
-  if (typeof window !== "undefined") {
-    try {
-      const armazenado = (localStorage.getItem("lojaId") ?? "").trim();
-      if (armazenado) return armazenado;
-    } catch {
-      // Ignora falhas de acesso ao storage
-    }
-  }
+  const armazenado = lerLojaIdStorage();
+  if (armazenado) return armazenado;
 
-  throw new Error("ID da loja não informado.");
+  const uid = auth.currentUser?.uid?.trim();
+  if (uid) return uid;
+
+  throw new Error("ID da loja não informado e usuário não autenticado.");
 }
 
 function normalizarColunas(valor: unknown): ColunasCatalogo {
+  if (typeof valor === "number") {
+    const str = String(valor);
+    return str === "2" || str === "3" || str === "4" ? str : "3";
+  }
   return valor === "2" || valor === "3" || valor === "4" ? valor : "3";
 }
 
 function normalizarHex(valor: unknown, fallback: string): string {
   if (typeof valor !== "string") return fallback;
   const limpa = valor.trim();
-  return REGEX_HEX.test(limpa) ? limpa : fallback;
+  if (REGEX_HEX_6.test(limpa)) return limpa.toLowerCase();
+  if (REGEX_HEX_6_SEM_HASH.test(limpa)) return `#${limpa.toLowerCase()}`;
+
+  const semHash = limpa.startsWith("#") ? limpa.slice(1) : limpa;
+  if (REGEX_HEX_3.test(semHash)) {
+    const expandido = semHash
+      .split("")
+      .map((ch) => `${ch}${ch}`)
+      .join("");
+    return `#${expandido.toLowerCase()}`;
+  }
+
+  return fallback;
 }
 
 function normalizarHora(valor: unknown, fallback: string): string {
@@ -363,21 +388,48 @@ export function ouvirConfigCatalogo(
     return () => {};
   }
 
-  return onSnapshot(
-    refCatalogoConfig(id),
-    (snap) => {
-      const config = snap.exists()
-        ? mapearCatalogoDoc(snap.data())
-        : (lerCacheCatalogo(id) ?? normalizarConfigCatalogo());
+  let ativo = true;
 
-      salvarCacheCatalogo(id, config);
-      onChange(config);
+  const unsubscribe = onSnapshot(
+    refCatalogoConfig(id),
+    async (snap) => {
+      if (!ativo) return;
+
+      if (snap.exists()) {
+        const config = mapearCatalogoDoc(snap.data());
+        salvarCacheCatalogo(id, config);
+        onChange(config);
+        return;
+      }
+
+      try {
+        const snapLegado = await getDoc(refLojaLegado(id));
+        if (!ativo) return;
+
+        if (snapLegado.exists() && snapLegado.data()?.catalogo) {
+          const config = mapearCatalogoDoc(snapLegado.data());
+          salvarCacheCatalogo(id, config);
+          onChange(config);
+          return;
+        }
+      } catch (err) {
+        console.warn("[ouvirConfigCatalogo] fallback legado falhou:", id, err);
+      }
+
+      onChange(lerCacheCatalogo(id) ?? normalizarConfigCatalogo());
     },
     (error) => {
+      if (!ativo) return;
+      console.error("[ouvirConfigCatalogo] erro no snapshot:", id, error);
       onError?.(error);
       onChange(lerCacheCatalogo(id) ?? normalizarConfigCatalogo());
     },
   );
+
+  return () => {
+    ativo = false;
+    unsubscribe();
+  };
 }
 
 export async function salvarConfigCatalogo(

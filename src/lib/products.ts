@@ -50,6 +50,8 @@ interface AtualizarProduto {
   lojaId?: string;
 }
 
+export const EVENTO_PRODUTOS_ATUALIZADOS = "produtosAtualizados";
+
 const REGEX_PRECO_BR =
   /^(?:R\$\s*)?(?:\d{1,3}(?:[.,]\d{3})*|\d+)(?:[.,]\d{1,2})?$/;
 
@@ -70,16 +72,27 @@ function lerLojaIdStorage(): string | null {
 }
 
 function exigirLojaId(lojaId?: string): string {
-  const resolvido =
-    lojaId?.trim() || lerLojaIdStorage() || auth.currentUser?.uid?.trim();
-  if (!resolvido) {
-    throw new Error("ID da loja não informado e usuário não autenticado.");
-  }
-  return resolvido;
+  const direto = lojaId?.trim();
+  if (direto) return direto;
+
+  const armazenado = lerLojaIdStorage();
+  if (armazenado) return armazenado;
+
+  const uid = auth.currentUser?.uid?.trim();
+  if (uid) return uid;
+
+  throw new Error("ID da loja não informado e usuário não autenticado.");
 }
 
 const refProdutosLoja = (lojaId: string) =>
   collection(db, "lojas", lojaId, "produtos");
+
+function notificarProdutosAtualizados(lojaId: string): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent(EVENTO_PRODUTOS_ATUALIZADOS, { detail: { lojaId } }),
+  );
+}
 
 function parsearPreco(valor: unknown): number | null {
   if (typeof valor === "number") {
@@ -112,8 +125,9 @@ function parsearPreco(valor: unknown): number | null {
 
 export function normalizarPrecoProduto(valor: unknown): string {
   const num = parsearPreco(valor);
-  if (num === null)
+  if (num === null) {
     throw new Error("Preço inválido. Use algo como 19,90 ou R$ 19,90.");
+  }
   return num.toFixed(2);
 }
 
@@ -188,6 +202,8 @@ export async function salvarProduto({
     email: user.email,
     criadoEm: serverTimestamp(),
   });
+
+  notificarProdutosAtualizados(alvoLojaId);
 }
 
 export async function atualizarProduto({
@@ -222,8 +238,9 @@ export async function atualizarProduto({
     alvoLojaId,
     "atualizar produto",
   );
-  if (novaImagem && novaImagem !== antigo.imagem)
+  if (novaImagem && novaImagem !== antigo.imagem) {
     alteracoes.imagem = novaImagem;
+  }
 
   const tempoAntigo = normalizarTempo(antigo.tempoPreparoMinutos);
   const novoTempo =
@@ -236,6 +253,7 @@ export async function atualizarProduto({
 
   alteracoes.atualizadoEm = serverTimestamp();
   await updateDoc(ref, alteracoes);
+  notificarProdutosAtualizados(alvoLojaId);
 }
 
 export async function alternarOcultoProduto(
@@ -249,6 +267,7 @@ export async function alternarOcultoProduto(
     oculto,
     atualizadoEm: serverTimestamp(),
   });
+  notificarProdutosAtualizados(alvoLojaId);
 }
 
 export async function excluirProduto(
@@ -258,27 +277,42 @@ export async function excluirProduto(
   exigirUsuario();
   const alvoLojaId = exigirLojaId(lojaId);
   await deleteDoc(doc(refProdutosLoja(alvoLojaId), produtoId));
+  notificarProdutosAtualizados(alvoLojaId);
 }
 
 export async function buscarLojaPorEmail(
-  emailFormatado: string,
+  emailOuFormatado: string,
 ): Promise<Loja | null> {
-  const snap = await getDocs(
-    query(
-      collection(db, "lojas"),
-      where("emailFormatado", "==", emailFormatado),
-    ),
+  const valor = emailOuFormatado.trim();
+  if (!valor) return null;
+
+  const porFormatado = await getDocs(
+    query(collection(db, "lojas"), where("emailFormatado", "==", valor)),
   );
-  if (snap.empty) return null;
+  if (!porFormatado.empty) {
+    const lojaDoc = porFormatado.docs[0];
+    const data = lojaDoc.data();
+    return {
+      id: lojaDoc.id,
+      nome: data.nome ?? data.nomeLoja ?? "Catálogo",
+      email: data.email ?? "",
+    };
+  }
 
-  const lojaDoc = snap.docs[0];
-  const data = lojaDoc.data();
+  const porEmail = await getDocs(
+    query(collection(db, "lojas"), where("email", "==", valor)),
+  );
+  if (!porEmail.empty) {
+    const lojaDoc = porEmail.docs[0];
+    const data = lojaDoc.data();
+    return {
+      id: lojaDoc.id,
+      nome: data.nome ?? data.nomeLoja ?? "Catálogo",
+      email: data.email ?? "",
+    };
+  }
 
-  return {
-    id: lojaDoc.id,
-    nome: data.nome ?? data.nomeLoja ?? "Catálogo",
-    email: data.email ?? "",
-  };
+  return null;
 }
 
 export async function listarProdutosPublicos(
@@ -335,9 +369,6 @@ export async function resolverLojaPublica(
   const paramLoja = decodeURIComponent(identificador ?? "").trim();
   if (!paramLoja) return null;
 
-  const porEmail = await buscarLojaPorEmail(paramLoja);
-  if (porEmail) return porEmail;
-
   const lojaSnap = await getDoc(doc(db, "lojas", paramLoja));
   if (lojaSnap.exists()) {
     const data = lojaSnap.data();
@@ -348,5 +379,5 @@ export async function resolverLojaPublica(
     };
   }
 
-  return null;
+  return buscarLojaPorEmail(paramLoja);
 }

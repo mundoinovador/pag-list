@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { collection, doc, onSnapshot } from "firebase/firestore";
 
 import { quantidadeCarrinho } from "@lib/carrinho";
 import {
@@ -9,6 +10,7 @@ import {
   ouvirConfigCatalogo,
   type CatalogoConfigData,
 } from "@lib/catalogo";
+import { db } from "@lib/firebase";
 import CategoriaCard from "./CategoriaCard";
 import type { ProdutoType } from "@type/produtoType";
 import CatalogoHeader from "./CatalogoHeader";
@@ -22,6 +24,12 @@ export interface DiaHorarioAtendimento {
 export type HorarioAtendimentoConfig = Partial<
   Record<0 | 1 | 2 | 3 | 4 | 5 | 6, DiaHorarioAtendimento>
 >;
+
+interface HorarioPerfilDia {
+  aberto?: boolean;
+  abre?: string;
+  fecha?: string;
+}
 
 interface Props {
   loja: string;
@@ -42,6 +50,32 @@ const DIAS_SEMANA = [
   "sábado",
 ] as const;
 
+const MAPA_PERFIL_PARA_INDICE: Record<string, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
+  dom: 0,
+  domingo: 0,
+  "0": 0,
+  seg: 1,
+  segunda: 1,
+  "1": 1,
+  ter: 2,
+  terca: 2,
+  terça: 2,
+  "2": 2,
+  qua: 3,
+  quarta: 3,
+  "3": 3,
+  qui: 4,
+  quinta: 4,
+  "4": 4,
+  sex: 5,
+  sexta: 5,
+  "5": 5,
+  sab: 6,
+  sabado: 6,
+  sábado: 6,
+  "6": 6,
+};
+
 function minutosDesdeMeiaNoite(hora: string): number | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(hora.trim());
   if (!match) return null;
@@ -51,11 +85,52 @@ function minutosDesdeMeiaNoite(hora: string): number | null {
   return h * 60 + m;
 }
 
+function normalizarHoraPerfil(hora: unknown, fallback: string): string {
+  if (typeof hora !== "string") return fallback;
+  const limpo = hora.trim();
+  return minutosDesdeMeiaNoite(limpo) !== null ? limpo : fallback;
+}
+
+function converterHorariosPerfil(
+  data?: Record<string, unknown> | null,
+): HorarioAtendimentoConfig | undefined {
+  if (!data) return undefined;
+
+  const fonte =
+    data.horarios && typeof data.horarios === "object"
+      ? (data.horarios as Record<string, unknown>)
+      : data;
+
+  const resultado: HorarioAtendimentoConfig = {};
+  let encontrouDia = false;
+
+  for (const [chaveBruta, valor] of Object.entries(fonte)) {
+    const chave = chaveBruta.trim().toLowerCase();
+    const indice = MAPA_PERFIL_PARA_INDICE[chave];
+    if (indice === undefined || !valor || typeof valor !== "object") continue;
+
+    const dia = valor as HorarioPerfilDia;
+    encontrouDia = true;
+    resultado[indice] = {
+      ativo: Boolean(dia.aberto),
+      abertura: normalizarHoraPerfil(dia.abre, "08:00"),
+      fechamento: normalizarHoraPerfil(dia.fecha, "18:00"),
+    };
+  }
+
+  return encontrouDia ? resultado : undefined;
+}
+
+function temAlgumDiaAtivo(horario?: HorarioAtendimentoConfig): boolean {
+  if (!horario) return false;
+  return Object.values(horario).some((dia) => Boolean(dia?.ativo));
+}
+
 function avaliarStatusLoja(
   agora: Date,
   horario?: HorarioAtendimentoConfig,
 ): { aberta: boolean; resumo: string } {
-  if (!horario) {
+  if (!temAlgumDiaAtivo(horario)) {
     return { aberta: true, resumo: "" };
   }
 
@@ -64,7 +139,7 @@ function avaliarStatusLoja(
 
   // Verifica se o dia anterior teve turno que atravessa meia-noite (ex.: 18:00 -> 02:00)
   const diaAnterior = ((diaAtual + 6) % 7) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
-  const cfgAnterior = horario[diaAnterior];
+  const cfgAnterior = horario?.[diaAnterior];
   if (cfgAnterior?.ativo) {
     const iniAnt = minutosDesdeMeiaNoite(cfgAnterior.abertura);
     const fimAnt = minutosDesdeMeiaNoite(cfgAnterior.fechamento);
@@ -78,7 +153,7 @@ function avaliarStatusLoja(
     }
   }
 
-  const cfgHoje = horario[diaAtual];
+  const cfgHoje = horario?.[diaAtual];
   if (cfgHoje?.ativo) {
     const ini = minutosDesdeMeiaNoite(cfgHoje.abertura);
     const fim = minutosDesdeMeiaNoite(cfgHoje.fechamento);
@@ -106,7 +181,7 @@ function avaliarStatusLoja(
 
   for (let offset = 1; offset <= 7; offset++) {
     const proximoDia = ((diaAtual + offset) % 7) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
-    const cfgProx = horario[proximoDia];
+    const cfgProx = horario?.[proximoDia];
     if (cfgProx?.ativo && minutosDesdeMeiaNoite(cfgProx.abertura) !== null) {
       const labelDia = offset === 1 ? "amanhã" : DIAS_SEMANA[proximoDia];
       return {
@@ -117,9 +192,24 @@ function avaliarStatusLoja(
   }
 
   return {
-    aberta: false,
-    resumo: "Sem horário de atendimento definido",
+    aberta: true,
+    resumo: "",
   };
+}
+
+function normalizarPrecoTexto(valor: unknown): string {
+  if (typeof valor === "number") {
+    return Number.isFinite(valor) && valor >= 0 ? valor.toFixed(2) : "0.00";
+  }
+  if (typeof valor === "string") {
+    const limpo = valor
+      .trim()
+      .replace(/^R\$\s*/i, "")
+      .replace(",", ".");
+    const num = Number(limpo);
+    return Number.isFinite(num) && num >= 0 ? num.toFixed(2) : "0.00";
+  }
+  return "0.00";
 }
 
 export default function CatalogoProdutos({
@@ -134,6 +224,10 @@ export default function CatalogoProdutos({
   const [mostrarAviso, setMostrarAviso] = useState(false);
   const [montado, setMontado] = useState(false);
   const [agora, setAgora] = useState<Date | null>(null);
+  const [produtosLista, setProdutosLista] = useState<ProdutoType[]>(produtos);
+  const [horarioPerfil, setHorarioPerfil] = useState<
+    HorarioAtendimentoConfig | undefined
+  >(undefined);
   const [config, setConfig] = useState<CatalogoConfigData>(
     () => configInicial ?? { ...CATALOGO_PADRAO },
   );
@@ -155,6 +249,16 @@ export default function CatalogoProdutos({
   const hrefCarrinho = lojaIdEfetivo
     ? `/catalogo/${encodeURIComponent(lojaIdEfetivo)}/carrinho`
     : "#";
+
+  useEffect(() => {
+    setProdutosLista(produtos);
+  }, [produtos]);
+
+  useEffect(() => {
+    if (configInicial) {
+      setConfig(configInicial);
+    }
+  }, [configInicial]);
 
   useEffect(() => {
     setMontado(true);
@@ -216,6 +320,7 @@ export default function CatalogoProdutos({
       if (configInicialRef.current) {
         setConfig(configInicialRef.current);
       }
+      setHorarioPerfil(undefined);
       return;
     }
 
@@ -224,16 +329,73 @@ export default function CatalogoProdutos({
       setConfig(cache);
     }
 
-    const cancelar = ouvirConfigCatalogo(lojaIdEfetivo, (novaConfig) => {
-      setConfig(novaConfig);
-    });
+    const cancelarConfig = ouvirConfigCatalogo(
+      lojaIdEfetivo,
+      (novaConfig) => {
+        setConfig(novaConfig);
+      },
+      (erro) => {
+        console.error("Erro ao ouvir config do catálogo:", erro);
+      },
+    );
+
+    const refPerfil = doc(db, "lojas", lojaIdEfetivo, "perfil", "geral");
+    const cancelarPerfil = onSnapshot(
+      refPerfil,
+      (snap) => {
+        if (!snap.exists()) {
+          setHorarioPerfil(undefined);
+          return;
+        }
+        setHorarioPerfil(
+          converterHorariosPerfil(snap.data() as Record<string, unknown>),
+        );
+      },
+      (erro) => {
+        console.error("Erro ao ouvir horário do perfil:", erro);
+      },
+    );
+
+    const refProdutos = collection(db, "lojas", lojaIdEfetivo, "produtos");
+    const cancelarProdutos = onSnapshot(
+      refProdutos,
+      (snap) => {
+        const itens: ProdutoType[] = snap.docs
+          .map((docSnap) => {
+            const data = docSnap.data();
+            return {
+              id: docSnap.id,
+              nome: String(data.nome ?? ""),
+              preco: normalizarPrecoTexto(data.preco),
+              descricao: String(data.descricao ?? ""),
+              imagem: typeof data.imagem === "string" ? data.imagem : null,
+              tempoPreparoMinutos:
+                typeof data.tempoPreparoMinutos === "number" &&
+                data.tempoPreparoMinutos > 0
+                  ? Math.round(data.tempoPreparoMinutos)
+                  : null,
+              oculto: Boolean(data.oculto),
+            };
+          })
+          .filter((item) => !item.oculto);
+
+        setProdutosLista(itens);
+      },
+      (erro) => {
+        console.error("Erro ao ouvir produtos públicos:", erro);
+      },
+    );
 
     return () => {
-      cancelar();
+      cancelarConfig();
+      cancelarPerfil();
+      cancelarProdutos();
     };
   }, [lojaIdEfetivo]);
 
-  const horarioEfetivo = horarioAtendimento ?? config.horarioAtendimento;
+  const horarioEfetivo =
+    horarioAtendimento ?? horarioPerfil ?? config.horarioAtendimento;
+  const horarioAtivoConfigurado = temAlgumDiaAtivo(horarioEfetivo);
 
   const statusLoja = useMemo(() => {
     if (!montado || !agora) {
@@ -245,15 +407,21 @@ export default function CatalogoProdutos({
         resumo: "Fechada temporariamente pela loja",
       };
     }
-    if (!horarioEfetivo) {
+    if (!horarioAtivoConfigurado) {
       return { aberta: true, resumo: "" };
     }
     return avaliarStatusLoja(agora, horarioEfetivo);
-  }, [montado, agora, config.fechadoManualmente, horarioEfetivo]);
+  }, [
+    montado,
+    agora,
+    config.fechadoManualmente,
+    horarioAtivoConfigurado,
+    horarioEfetivo,
+  ]);
 
   const lojaFechada =
     montado &&
-    (config.fechadoManualmente || Boolean(horarioEfetivo)) &&
+    (config.fechadoManualmente || horarioAtivoConfigurado) &&
     !statusLoja.aberta;
   const estilos = obterEstilosCatalogo(config);
   const corDestaque =
@@ -445,7 +613,7 @@ export default function CatalogoProdutos({
               }
             `}
           >
-            {produtos.map((produto) => (
+            {produtosLista.map((produto) => (
               <CategoriaCard
                 key={produto.id}
                 produto={produto}
