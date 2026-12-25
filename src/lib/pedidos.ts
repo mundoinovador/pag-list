@@ -149,14 +149,7 @@ export async function atualizarStatusPedido(lojaId: string, pedido: Pedido) {
         ? "pago"
         : pedido.status;
 
-  const atualizacao = { status: proximoStatus };
-
-  await updateDoc(doc(db, "lojas", lojaId, "pedidos", pedido.id), atualizacao);
-
-  if (pedido.clienteId) {
-    await updateDoc(
-      doc(db, "clientes", pedido.clienteId, "pedidos", pedido.id),
-      atualizacao,
-    );
-  }
+  await updateDoc(doc(db, "lojas", lojaId, "pedidos", pedido.id), {
+    status: proximoStatus,
+  });
 }

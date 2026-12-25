@@ -37,6 +37,7 @@ interface NovoProduto {
   descricao: string;
   imagem: File | null;
   tempoPreparoMinutos?: number | null;
+  lojaId?: string;
 }
 
 interface AtualizarProduto {
@@ -46,109 +47,119 @@ interface AtualizarProduto {
   descricao: string;
   imagem?: File | null;
   tempoPreparoMinutos?: number | null;
+  lojaId?: string;
 }
 
-// Aceita: "19", "19,90", "19.90", "1.250,50", "R$ 19,90", "R$1.250.50"
 const REGEX_PRECO_BR =
   /^(?:R\$\s*)?(?:\d{1,3}(?:[.,]\d{3})*|\d+)(?:[.,]\d{1,2})?$/;
 
-function exigirUsuarioLogado() {
+const exigirUsuario = () => {
   const user = auth.currentUser;
   if (!user) throw new Error("Usuário não autenticado.");
   return user;
+};
+
+function lerLojaIdStorage(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const valor = window.localStorage.getItem("lojaId")?.trim();
+    return valor || null;
+  } catch {
+    return null;
+  }
 }
 
-function refProdutosCliente(clienteId: string) {
-  return collection(db, "clientes", clienteId, "produtos");
+function exigirLojaId(lojaId?: string): string {
+  const resolvido =
+    lojaId?.trim() || lerLojaIdStorage() || auth.currentUser?.uid?.trim();
+  if (!resolvido) {
+    throw new Error("ID da loja não informado e usuário não autenticado.");
+  }
+  return resolvido;
 }
 
-function parsearPrecoNumero(valor: unknown): number | null {
+const refProdutosLoja = (lojaId: string) =>
+  collection(db, "lojas", lojaId, "produtos");
+
+function parsearPreco(valor: unknown): number | null {
   if (typeof valor === "number") {
     return Number.isFinite(valor) && valor >= 0 ? valor : null;
   }
-
   if (typeof valor !== "string") return null;
 
   const limpo = valor.trim().replace(/\s+/g, " ");
   if (!limpo || !REGEX_PRECO_BR.test(limpo)) return null;
 
-  let semMoeda = limpo.replace(/^R\$\s*/i, "");
-  const ultimaVirgula = semMoeda.lastIndexOf(",");
-  const ultimoPonto = semMoeda.lastIndexOf(".");
+  let n = limpo.replace(/^R\$\s*/i, "");
+  const virgula = n.lastIndexOf(",");
+  const ponto = n.lastIndexOf(".");
 
-  if (ultimaVirgula !== -1 && ultimoPonto !== -1) {
-    if (ultimaVirgula > ultimoPonto) {
-      semMoeda = semMoeda.replace(/\./g, "").replace(",", ".");
-    } else {
-      semMoeda = semMoeda.replace(/,/g, "");
-    }
-  } else if (ultimaVirgula !== -1) {
-    semMoeda = semMoeda.replace(",", ".");
-  } else if (ultimoPonto !== -1) {
-    const partes = semMoeda.split(".");
-    if (partes.length > 2 || (partes.length === 2 && partes[1].length === 3)) {
-      semMoeda = semMoeda.replace(/\./g, "");
-    }
+  if (virgula !== -1 && ponto !== -1) {
+    n =
+      virgula > ponto
+        ? n.replace(/\./g, "").replace(",", ".")
+        : n.replace(/,/g, "");
+  } else if (virgula !== -1) {
+    n = n.replace(",", ".");
+  } else if (ponto !== -1) {
+    const partes = n.split(".");
+    if (partes.length > 2 || partes[1].length === 3) n = n.replace(/\./g, "");
   }
 
-  const numero = Number(semMoeda);
-  return Number.isFinite(numero) && numero >= 0 ? numero : null;
+  const num = Number(n);
+  return Number.isFinite(num) && num >= 0 ? num : null;
 }
 
 export function normalizarPrecoProduto(valor: unknown): string {
-  const numero = parsearPrecoNumero(valor);
-  if (numero === null) {
+  const num = parsearPreco(valor);
+  if (num === null)
     throw new Error("Preço inválido. Use algo como 19,90 ou R$ 19,90.");
-  }
-  return numero.toFixed(2);
+  return num.toFixed(2);
 }
 
-function normalizarTempoPreparo(valor: unknown): number | null {
+const normalizarTempo = (valor: unknown): number | null => {
   if (valor === null || valor === undefined || valor === "") return null;
-  const numero = typeof valor === "number" ? valor : Number(valor);
-  if (!Number.isFinite(numero) || numero <= 0) return null;
-  return Math.round(numero);
-}
+  const num = Number(valor);
+  return Number.isFinite(num) && num > 0 ? Math.round(num) : null;
+};
 
 function mapearProduto(id: string, data: DocumentData): Produto {
-  const precoNumero = parsearPrecoNumero(data.preco);
-
+  const precoNum = parsearPreco(data.preco);
   return {
     id,
     nome: data.nome ?? "",
-    preco: precoNumero !== null ? precoNumero.toFixed(2) : "0.00",
+    preco: precoNum !== null ? precoNum.toFixed(2) : "0.00",
     descricao: data.descricao ?? "",
     imagem: data.imagem ?? null,
-    tempoPreparoMinutos: normalizarTempoPreparo(data.tempoPreparoMinutos),
+    tempoPreparoMinutos: normalizarTempo(data.tempoPreparoMinutos),
     oculto: Boolean(data.oculto),
   };
 }
 
-async function uploadImagemSeValida(
+async function uploadImagem(
   imagem: File | null | undefined,
+  lojaId: string,
   contexto: string,
 ): Promise<string | null> {
-  if (!imagem || imagem.size === 0) return null;
-  const url = await enviarImagem(imagem);
-  if (!url) {
-    throw new Error(`Falha ao enviar imagem (${contexto}).`);
-  }
+  if (!imagem?.size) return null;
+  const url = await enviarImagem(imagem, lojaId);
+  if (!url) throw new Error(`Falha ao enviar imagem (${contexto}).`);
   return url;
 }
 
-export async function listarProdutos(uid?: string): Promise<Produto[]> {
-  const alvoId = uid ?? auth.currentUser?.uid;
-  if (!alvoId) return [];
-
-  const snapshot = await getDocs(refProdutosCliente(alvoId));
-  return snapshot.docs.map((item) => mapearProduto(item.id, item.data()));
+export async function listarProdutos(lojaId?: string): Promise<Produto[]> {
+  const alvoLojaId = exigirLojaId(lojaId);
+  const snap = await getDocs(refProdutosLoja(alvoLojaId));
+  return snap.docs.map((d) => mapearProduto(d.id, d.data()));
 }
 
 export async function buscarProdutoPorId(
   produtoId: string,
+  lojaId?: string,
 ): Promise<Produto | null> {
-  const user = exigirUsuarioLogado();
-  const snap = await getDoc(doc(refProdutosCliente(user.uid), produtoId));
+  exigirUsuario();
+  const alvoLojaId = exigirLojaId(lojaId);
+  const snap = await getDoc(doc(refProdutosLoja(alvoLojaId), produtoId));
   return snap.exists() ? mapearProduto(snap.id, snap.data()) : null;
 }
 
@@ -158,19 +169,21 @@ export async function salvarProduto({
   descricao,
   imagem,
   tempoPreparoMinutos,
+  lojaId,
 }: NovoProduto): Promise<void> {
-  const user = exigirUsuarioLogado();
-  const precoNormalizado = normalizarPrecoProduto(preco);
-  const urlImagem = await uploadImagemSeValida(imagem, "novo produto");
-  const tempoPreparo = normalizarTempoPreparo(tempoPreparoMinutos);
+  const user = exigirUsuario();
+  const alvoLojaId = exigirLojaId(lojaId);
+  const precoNorm = normalizarPrecoProduto(preco);
+  const urlImagem = await uploadImagem(imagem, alvoLojaId, "novo produto");
 
-  await addDoc(refProdutosCliente(user.uid), {
-    nome,
-    preco: precoNormalizado,
-    descricao,
+  await addDoc(refProdutosLoja(alvoLojaId), {
+    nome: nome.trim(),
+    preco: precoNorm,
+    descricao: descricao.trim(),
     imagem: urlImagem,
-    tempoPreparoMinutos: tempoPreparo,
+    tempoPreparoMinutos: normalizarTempo(tempoPreparoMinutos),
     oculto: false,
+    lojaId: alvoLojaId,
     criadoPor: user.uid,
     email: user.email,
     criadoEm: serverTimestamp(),
@@ -184,44 +197,42 @@ export async function atualizarProduto({
   descricao,
   imagem,
   tempoPreparoMinutos,
+  lojaId,
 }: AtualizarProduto): Promise<void> {
-  const user = exigirUsuarioLogado();
-  const ref = doc(refProdutosCliente(user.uid), produtoId);
+  exigirUsuario();
+  const alvoLojaId = exigirLojaId(lojaId);
+  const ref = doc(refProdutosLoja(alvoLojaId), produtoId);
   const atual = await getDoc(ref);
-
   if (!atual.exists()) throw new Error("Produto não encontrado.");
 
-  const precoNormalizado = normalizarPrecoProduto(preco);
   const antigo = atual.data();
+  const precoNorm = normalizarPrecoProduto(preco);
+  const precoAntigo = parsearPreco(antigo.preco)?.toFixed(2) ?? null;
   const alteracoes: Record<string, unknown> = {};
 
-  if (antigo.nome !== nome) alteracoes.nome = nome;
+  const nomeLimpo = nome.trim();
+  const descLimpa = descricao.trim();
 
-  const precoAnteriorNum = parsearPrecoNumero(antigo.preco);
-  const precoAnteriorNorm =
-    precoAnteriorNum !== null ? precoAnteriorNum.toFixed(2) : null;
-  if (precoAnteriorNorm !== precoNormalizado) {
-    alteracoes.preco = precoNormalizado;
-  }
+  if (antigo.nome !== nomeLimpo) alteracoes.nome = nomeLimpo;
+  if (precoAntigo !== precoNorm) alteracoes.preco = precoNorm;
+  if (antigo.descricao !== descLimpa) alteracoes.descricao = descLimpa;
 
-  if (antigo.descricao !== descricao) alteracoes.descricao = descricao;
-
-  const novaImagem = await uploadImagemSeValida(imagem, "atualizar produto");
-  if (novaImagem && novaImagem !== antigo.imagem) {
+  const novaImagem = await uploadImagem(
+    imagem,
+    alvoLojaId,
+    "atualizar produto",
+  );
+  if (novaImagem && novaImagem !== antigo.imagem)
     alteracoes.imagem = novaImagem;
-  }
 
-  const tempoAnterior = normalizarTempoPreparo(antigo.tempoPreparoMinutos);
+  const tempoAntigo = normalizarTempo(antigo.tempoPreparoMinutos);
   const novoTempo =
     tempoPreparoMinutos === undefined
-      ? tempoAnterior
-      : normalizarTempoPreparo(tempoPreparoMinutos);
+      ? tempoAntigo
+      : normalizarTempo(tempoPreparoMinutos);
+  if (tempoAntigo !== novoTempo) alteracoes.tempoPreparoMinutos = novoTempo;
 
-  if (tempoAnterior !== novoTempo) {
-    alteracoes.tempoPreparoMinutos = novoTempo;
-  }
-
-  if (Object.keys(alteracoes).length === 0) return;
+  if (!Object.keys(alteracoes).length) return;
 
   alteracoes.atualizadoEm = serverTimestamp();
   await updateDoc(ref, alteracoes);
@@ -230,53 +241,62 @@ export async function atualizarProduto({
 export async function alternarOcultoProduto(
   produtoId: string,
   oculto: boolean,
+  lojaId?: string,
 ): Promise<void> {
-  const user = exigirUsuarioLogado();
-  await updateDoc(doc(refProdutosCliente(user.uid), produtoId), {
+  exigirUsuario();
+  const alvoLojaId = exigirLojaId(lojaId);
+  await updateDoc(doc(refProdutosLoja(alvoLojaId), produtoId), {
     oculto,
     atualizadoEm: serverTimestamp(),
   });
 }
 
-export async function excluirProduto(produtoId: string): Promise<void> {
-  const user = exigirUsuarioLogado();
-  await deleteDoc(doc(refProdutosCliente(user.uid), produtoId));
+export async function excluirProduto(
+  produtoId: string,
+  lojaId?: string,
+): Promise<void> {
+  exigirUsuario();
+  const alvoLojaId = exigirLojaId(lojaId);
+  await deleteDoc(doc(refProdutosLoja(alvoLojaId), produtoId));
 }
 
 export async function buscarLojaPorEmail(
   emailFormatado: string,
 ): Promise<Loja | null> {
-  const consulta = query(
-    collection(db, "clientes"),
-    where("emailFormatado", "==", emailFormatado),
+  const snap = await getDocs(
+    query(
+      collection(db, "lojas"),
+      where("emailFormatado", "==", emailFormatado),
+    ),
   );
-  const snapshot = await getDocs(consulta);
-  if (snapshot.empty) return null;
+  if (snap.empty) return null;
 
-  const cliente = snapshot.docs[0];
-  const data = cliente.data();
+  const lojaDoc = snap.docs[0];
+  const data = lojaDoc.data();
 
   return {
-    id: cliente.id,
-    nome: data.nome ?? data.displayName ?? "Catálogo",
+    id: lojaDoc.id,
+    nome: data.nome ?? data.nomeLoja ?? "Catálogo",
     email: data.email ?? "",
   };
 }
 
 export async function listarProdutosPublicos(
-  clienteId: string,
+  lojaId: string,
 ): Promise<Produto[]> {
-  const snapshot = await getDocs(refProdutosCliente(clienteId));
-  return snapshot.docs
-    .map((item) => mapearProduto(item.id, item.data()))
-    .filter((produto) => !produto.oculto);
+  const alvoLojaId = exigirLojaId(lojaId);
+  const snap = await getDocs(refProdutosLoja(alvoLojaId));
+  return snap.docs
+    .map((d) => mapearProduto(d.id, d.data()))
+    .filter((p) => !p.oculto);
 }
 
 export async function buscarProdutoPublicoPorId(
-  clienteId: string,
+  lojaId: string,
   produtoId: string,
 ): Promise<Produto | null> {
-  const snap = await getDoc(doc(refProdutosCliente(clienteId), produtoId));
+  const alvoLojaId = exigirLojaId(lojaId);
+  const snap = await getDoc(doc(refProdutosLoja(alvoLojaId), produtoId));
   if (!snap.exists()) return null;
 
   const produto = mapearProduto(snap.id, snap.data());
@@ -290,18 +310,14 @@ export async function atualizarImagemPerfilLoja({
   imagem: File;
   lojaId: string;
 }): Promise<string> {
-  const user = exigirUsuarioLogado();
-  if (!lojaId) throw new Error("ID da loja não informado.");
+  const user = exigirUsuario();
+  const alvoLojaId = exigirLojaId(lojaId);
 
-  const urlImagem = await uploadImagemSeValida(imagem, "perfil da loja");
-  if (!urlImagem) {
-    throw new Error("Nenhuma imagem selecionada.");
-  }
-
-  const ref = doc(db, "lojas", lojaId, "perfil", "geral");
+  const urlImagem = await uploadImagem(imagem, alvoLojaId, "perfil da loja");
+  if (!urlImagem) throw new Error("Nenhuma imagem selecionada.");
 
   await setDoc(
-    ref,
+    doc(db, "lojas", alvoLojaId, "perfil", "geral"),
     {
       imagem: urlImagem,
       atualizadoEm: serverTimestamp(),
@@ -311,4 +327,26 @@ export async function atualizarImagemPerfilLoja({
   );
 
   return urlImagem;
+}
+
+export async function resolverLojaPublica(
+  identificador: string,
+): Promise<Loja | null> {
+  const paramLoja = decodeURIComponent(identificador ?? "").trim();
+  if (!paramLoja) return null;
+
+  const porEmail = await buscarLojaPorEmail(paramLoja);
+  if (porEmail) return porEmail;
+
+  const lojaSnap = await getDoc(doc(db, "lojas", paramLoja));
+  if (lojaSnap.exists()) {
+    const data = lojaSnap.data();
+    return {
+      id: lojaSnap.id,
+      nome: data.nome ?? data.nomeLoja ?? "Catálogo",
+      email: data.email ?? "",
+    };
+  }
+
+  return null;
 }

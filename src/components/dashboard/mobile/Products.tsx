@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@lib/firebase";
 import {
@@ -12,38 +12,70 @@ interface ProdutosProps {
   atualizar?: number;
 }
 
+function lerLojaId(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.localStorage.getItem("lojaId")?.trim() || undefined;
+}
+
 export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
   const [produtoSelecionado, setProdutoSelecionado] = useState<Produto | null>(
     null,
   );
   const [dialogAberto, setDialogAberto] = useState(false);
 
-  async function carregarProdutos(uid = auth.currentUser?.uid): Promise<void> {
-    if (!uid) {
+  const reqSeqRef = useRef(0);
+  const autenticadoRef = useRef(false);
+
+  async function carregarProdutos(
+    temUsuario = autenticadoRef.current,
+  ): Promise<void> {
+    const seq = ++reqSeqRef.current;
+
+    if (!temUsuario) {
       setProdutos([]);
+      setErro(null);
+      setCarregando(false);
+      return;
+    }
+
+    const lojaId = lerLojaId() ?? auth.currentUser?.uid;
+    if (!lojaId) {
+      setProdutos([]);
+      setErro("Loja não identificada.");
       setCarregando(false);
       return;
     }
 
     try {
       setCarregando(true);
-      const resultado = await listarProdutos(uid);
+      setErro(null);
+      const resultado = await listarProdutos(lojaId);
+      if (seq !== reqSeqRef.current) return;
       setProdutos(resultado);
     } catch (error) {
+      if (seq !== reqSeqRef.current) return;
       console.error("Erro ao carregar produtos:", error);
+      setErro("Não foi possível carregar os produtos.");
     } finally {
-      setCarregando(false);
+      if (seq === reqSeqRef.current) {
+        setCarregando(false);
+      }
     }
   }
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
-      void carregarProdutos(user?.uid);
+      autenticadoRef.current = Boolean(user);
+      void carregarProdutos(Boolean(user));
     });
 
-    return () => unsubscribe();
+    return () => {
+      reqSeqRef.current += 1;
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -58,9 +90,10 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
   ): Promise<void> {
     event.stopPropagation();
     const proximoEstado = !produto.oculto;
+    const lojaId = lerLojaId();
 
     try {
-      await alternarOcultoProduto(produto.id, proximoEstado);
+      await alternarOcultoProduto(produto.id, proximoEstado, lojaId);
       setProdutos((prev) =>
         prev.map((item) =>
           item.id === produto.id ? { ...item, oculto: proximoEstado } : item,
@@ -97,7 +130,13 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
           </div>
         )}
 
-        {!carregando && produtos.length === 0 && (
+        {!carregando && erro && (
+          <div className="order flex justify-between items-center gap-4 border border-red-200 bg-red-50/40 rounded-xl p-3.5 w-full">
+            <strong className="text-red-700">{erro}</strong>
+          </div>
+        )}
+
+        {!carregando && !erro && produtos.length === 0 && (
           <div className="order flex justify-between items-center gap-4 border border-[#cbced3] rounded-xl p-3.5 w-full max-[380px]:flex-col max-[380px]:items-start">
             <div className="desc-order flex flex-col gap-[0.4rem] min-w-0 overflow-hidden">
               <strong>Nenhum produto cadastrado</strong>
@@ -107,6 +146,7 @@ export default function Produtos({ atualizar = 0 }: ProdutosProps): ReactNode {
         )}
 
         {!carregando &&
+          !erro &&
           produtos.map((produto) => (
             <div
               key={produto.id}

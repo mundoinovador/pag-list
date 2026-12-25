@@ -186,7 +186,11 @@ function minutosDesdeMeiaNoite(hora: string): number | null {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-function refLoja(lojaId: string) {
+export function refCatalogoConfig(lojaId: string) {
+  return doc(db, "lojas", lojaId, "catalogo", "config");
+}
+
+function refLojaLegado(lojaId: string) {
   return doc(db, "lojas", lojaId);
 }
 
@@ -263,7 +267,7 @@ function mapearCatalogoDoc(data?: DocumentData): CatalogoConfigData {
   const fonteCatalogo =
     data.catalogo && typeof data.catalogo === "object"
       ? (data.catalogo as Partial<CatalogoConfigData>)
-      : {};
+      : (data as Partial<CatalogoConfigData>);
 
   const mesclado: Partial<CatalogoConfigData> = {
     ...fonteCatalogo,
@@ -326,15 +330,26 @@ export async function buscarConfigCatalogo(
   lojaId: string,
 ): Promise<CatalogoConfigData> {
   const id = exigirLojaId(lojaId);
-  const snap = await getDoc(refLoja(id));
+  const snap = await getDoc(refCatalogoConfig(id));
 
-  if (!snap.exists()) {
-    return lerCacheCatalogo(id) ?? normalizarConfigCatalogo();
+  if (snap.exists()) {
+    const config = mapearCatalogoDoc(snap.data());
+    salvarCacheCatalogo(id, config);
+    return config;
   }
 
-  const config = mapearCatalogoDoc(snap.data());
-  salvarCacheCatalogo(id, config);
-  return config;
+  // Fallback único para dado antigo em lojas/{lojaId}
+  const snapLegado = await getDoc(refLojaLegado(id));
+  if (snapLegado.exists()) {
+    const dataLegado = snapLegado.data();
+    if (dataLegado?.catalogo) {
+      const config = mapearCatalogoDoc(dataLegado);
+      salvarCacheCatalogo(id, config);
+      return config;
+    }
+  }
+
+  return lerCacheCatalogo(id) ?? normalizarConfigCatalogo();
 }
 
 export function ouvirConfigCatalogo(
@@ -349,7 +364,7 @@ export function ouvirConfigCatalogo(
   }
 
   return onSnapshot(
-    refLoja(id),
+    refCatalogoConfig(id),
     (snap) => {
       const config = snap.exists()
         ? mapearCatalogoDoc(snap.data())
@@ -394,9 +409,9 @@ export async function salvarConfigCatalogo(
   };
 
   await setDoc(
-    refLoja(id),
+    refCatalogoConfig(id),
     {
-      catalogo: payload,
+      ...payload,
       atualizadoEm: serverTimestamp(),
       atualizadoPor: user.uid,
     },
@@ -405,6 +420,27 @@ export async function salvarConfigCatalogo(
 
   salvarCacheCatalogo(id, payload);
   return payload;
+}
+
+export async function aplicarConfigCatalogoExterna(
+  patch: Partial<CatalogoConfigData>,
+  lojaId?: string,
+): Promise<CatalogoConfigData> {
+  const id = exigirLojaId(lojaId);
+  const atual = await buscarConfigCatalogo(id);
+  const mesclado = normalizarConfigCatalogo({ ...atual, ...patch });
+  const salvo = await salvarConfigCatalogo(mesclado, id);
+
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem("catalogoConfig", JSON.stringify(salvo));
+      window.dispatchEvent(new Event("catalogoAtualizado"));
+    } catch {
+      // Ignora falhas de acesso ao browser
+    }
+  }
+
+  return salvo;
 }
 
 // --- Regra de horário de atendimento ---

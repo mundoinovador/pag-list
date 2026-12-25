@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { doc, getDoc } from "firebase/firestore";
 
+import { db } from "@lib/firebase";
 import { adicionarAoCarrinho } from "@lib/carrinho";
 import {
   CATALOGO_PADRAO,
@@ -56,11 +58,20 @@ export default function ProdutoDetalhe({
   );
   const [nomePerfil, setNomePerfil] = useState<string>(loja);
   const timerRef = useRef<number | null>(null);
+  const configInicialRef = useRef(configInicial);
+  configInicialRef.current = configInicial;
 
   useEffect(() => {
     setMontado(true);
 
-    const cache = configInicial ?? lerCacheCatalogo(lojaId);
+    if (!lojaId) {
+      if (configInicialRef.current) {
+        setConfig(configInicialRef.current);
+      }
+      return;
+    }
+
+    const cache = lerCacheCatalogo(lojaId) ?? configInicialRef.current;
     if (cache) {
       setConfig(cache);
     }
@@ -72,16 +83,43 @@ export default function ProdutoDetalhe({
     return () => {
       cancelar();
     };
-  }, [lojaId, configInicial]);
+  }, [lojaId]);
 
   useEffect(() => {
-    const sincronizar = () => setNomePerfil(lerNomeLojaPreferencial(loja));
+    let ativo = true;
+
+    async function buscarNomePerfilFirestore() {
+      if (!lojaId) return;
+      try {
+        const snap = await getDoc(doc(db, "lojas", lojaId, "perfil", "geral"));
+        if (!ativo || !snap.exists()) return;
+        const data = snap.data();
+        const nomeFirestore =
+          typeof data.nomeLoja === "string" && data.nomeLoja.trim()
+            ? data.nomeLoja.trim()
+            : typeof data.nome === "string" && data.nome.trim()
+              ? data.nome.trim()
+              : "";
+        if (nomeFirestore) {
+          setNomePerfil(nomeFirestore);
+        }
+      } catch {
+        // Mantém fallback local/prop
+      }
+    }
+
+    const sincronizar = () => {
+      setNomePerfil(lerNomeLojaPreferencial(loja));
+      void buscarNomePerfilFirestore();
+    };
+
     sincronizar();
 
     window.addEventListener(PERFIL_UPDATED_EVENT, sincronizar);
     window.addEventListener("storage", sincronizar);
 
     return () => {
+      ativo = false;
       window.removeEventListener(PERFIL_UPDATED_EVENT, sincronizar);
       window.removeEventListener("storage", sincronizar);
 
@@ -89,7 +127,7 @@ export default function ProdutoDetalhe({
         window.clearTimeout(timerRef.current);
       }
     };
-  }, [loja]);
+  }, [loja, lojaId]);
 
   function adicionar() {
     adicionarAoCarrinho(
@@ -126,6 +164,10 @@ export default function ProdutoDetalhe({
   const nomeExibido = montado
     ? configAtiva.tituloTopo.trim() || nomePerfil || loja
     : configInicial?.tituloTopo?.trim() || loja;
+
+  const hrefCarrinho = lojaId
+    ? `/catalogo/${encodeURIComponent(lojaId)}/carrinho`
+    : "#";
 
   return (
     <main
@@ -269,7 +311,7 @@ export default function ProdutoDetalhe({
 
             {configAtiva.mostrarCarrinho && (
               <a
-                href={`/catalogo/${lojaId}/carrinho`}
+                href={hrefCarrinho}
                 style={{
                   borderColor: corDestaque,
                   color: corDestaque,

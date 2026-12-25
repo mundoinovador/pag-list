@@ -1,46 +1,84 @@
 import { iniciarDashboard } from "@lib/dashboard";
-import { useEffect, useState, type ReactNode } from "react";
-import { buscarFotoPerfilCliente, observarUsuario } from "@lib/auth";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { doc, getDoc } from "firebase/firestore";
+import { observarUsuario, resolverLojaIdUsuario } from "@lib/auth";
 import { buscarConfigCatalogo } from "@lib/catalogo";
+import { db } from "@lib/firebase";
 import ProfileOpt from "./ProfileOpt";
 
-const PHOTO_PROFILE_EVENT = "photoProfile";
-const CATALOGO_UPDATED_EVENT = "catalogoAtualizado";
 const TITULO_PADRAO = "Painel Administrativo";
+const LOGO_PADRAO = "/logo-pag-list.jpg";
 
-function normalizarFoto(valor: string | null): string | null {
-  if (!valor) return null;
+const NAV_LINKS = [
+  { href: "/dashboard", label: "Pedidos" },
+  { href: "/dashboard/produtos", label: "Produtos" },
+  { href: "/dashboard/novo-produto", label: "Novo produto" },
+  { href: "/dashboard/qrcode", label: "Qrcode cliente" },
+];
 
-  const limpa = valor.trim();
+const LOGOUT_BTN_CLASS =
+  "border border-black text-black-950 rounded-[10px] px-8 py-3 cursor-pointer transition-colors duration-300 hover:bg-black hover:text-white";
 
-  if (!limpa || limpa === "null" || limpa === "undefined") return null;
+const normalizarFoto = (valor?: string | null): string | null => {
+  const limpa = valor?.trim();
+  return !limpa || limpa === "null" || limpa === "undefined" ? null : limpa;
+};
 
-  return limpa;
-}
+const comCacheBust = (url: string, tag?: string | number | null): string => {
+  if (url.startsWith("blob:") || url.startsWith("data:")) return url;
+  if (tag === undefined || tag === null || tag === "") return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${encodeURIComponent(String(tag))}`;
+};
 
-function lerTituloHeader(): string {
-  if (typeof window === "undefined") return TITULO_PADRAO;
+async function resolverLojaIdEfetivo(uid: string): Promise<string> {
+  try {
+    const lojaId = await resolverLojaIdUsuario(uid);
+    if (lojaId) return lojaId;
+  } catch {
+    // Fallback para localStorage ou uid
+  }
 
   try {
-    const raw = localStorage.getItem("catalogoConfig");
-
-    if (raw) {
-      const config = JSON.parse(raw) as { tituloTopo?: string };
-      const titulo = config.tituloTopo?.trim();
-
-      if (titulo) return titulo;
-    }
-
-    const nomeLoja = localStorage.getItem("perfilNomeLoja")?.trim();
-    if (nomeLoja) return nomeLoja;
-
-    const nomeUsuario = localStorage.getItem("perfilNome")?.trim();
-    if (nomeUsuario) return nomeUsuario;
+    const local = localStorage.getItem("lojaId")?.trim();
+    if (local) return local;
   } catch {
     // Ignora falhas de acesso ao storage
   }
 
-  return TITULO_PADRAO;
+  return uid;
+}
+
+async function buscarLogoLoja(lojaId: string): Promise<string | null> {
+  const snap = await getDoc(doc(db, "lojas", lojaId, "perfil", "geral"));
+  if (!snap.exists()) return null;
+
+  const data = snap.data() as {
+    imagem?: unknown;
+    atualizadoEm?: { toMillis?: () => number };
+  };
+  const url =
+    typeof data.imagem === "string" ? normalizarFoto(data.imagem) : null;
+  if (!url) return null;
+
+  return comCacheBust(url, data.atualizadoEm?.toMillis?.());
+}
+
+function lerTituloLocal(): string {
+  try {
+    const raw = localStorage.getItem("catalogoConfig");
+    const titulo = raw
+      ? (JSON.parse(raw) as { tituloTopo?: string }).tituloTopo?.trim()
+      : "";
+    return (
+      titulo ||
+      localStorage.getItem("perfilNomeLoja")?.trim() ||
+      localStorage.getItem("perfilNome")?.trim() ||
+      TITULO_PADRAO
+    );
+  } catch {
+    return TITULO_PADRAO;
+  }
 }
 
 export default function HeaderDashboard({
@@ -50,152 +88,142 @@ export default function HeaderDashboard({
 }): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false);
   const [photoProfile, setPhotoProfile] = useState<string | null>(null);
-  const [userEmail, setUserEmail] = useState<string>("");
-  const [titulo, setTitulo] = useState<string>(TITULO_PADRAO);
+  const [imgFalhou, setImgFalhou] = useState(false);
+  const [userEmail, setUserEmail] = useState("");
+  const [titulo, setTitulo] = useState(TITULO_PADRAO);
+
+  const authSeqRef = useRef(0);
+  const photoVersionRef = useRef(0);
+  const usuarioAtualRef = useRef<{ uid: string; seq: number } | null>(null);
+
+  const definirFoto = (url?: string | null) => {
+    photoVersionRef.current += 1;
+    setImgFalhou(false);
+    setPhotoProfile(normalizarFoto(url));
+  };
+
+  const handleLogout = async () => {
+    setMenuOpen(false);
+    usuarioAtualRef.current = null;
+    definirFoto(null);
+    await logoutEvent();
+  };
 
   useEffect(() => {
     const cleanupDashboard = iniciarDashboard();
-
     let ativo = true;
 
-    const atualizarTitulo = async () => {
+    const atualizarTitulo = async (lojaId?: string) => {
       if (!ativo) return;
-      setTitulo(lerTituloHeader());
 
-      const lojaId = localStorage.getItem("lojaId");
+      setTitulo(lerTituloLocal());
 
-      if (!lojaId) return;
+      const alvoLojaId = lojaId ?? localStorage.getItem("lojaId")?.trim();
+      if (!alvoLojaId) return;
 
       try {
-        const config = await buscarConfigCatalogo(lojaId);
+        const config = await buscarConfigCatalogo(alvoLojaId);
 
-        if (!ativo) return;
-
-        const novoTitulo = config.tituloTopo?.trim();
-
-        if (novoTitulo) {
-          setTitulo(novoTitulo);
+        if (ativo && config.tituloTopo?.trim()) {
+          setTitulo(config.tituloTopo.trim());
         }
       } catch (error) {
         console.error("Erro ao atualizar título do catálogo:", error);
       }
     };
 
-    const cached = normalizarFoto(localStorage.getItem("photoProfile"));
+    const carregarFoto = async (uid: string, seq: number) => {
+      const versaoInicial = photoVersionRef.current;
+      const lojaId = await resolverLojaIdEfetivo(uid);
 
-    setPhotoProfile(cached);
-    void atualizarTitulo();
+      try {
+        const foto = (await buscarLogoLoja(lojaId)) ?? LOGO_PADRAO;
 
-    const onCustomUpdate = () => {
-      const updated = normalizarFoto(localStorage.getItem("photoProfile"));
-      setPhotoProfile(updated);
+        if (
+          !ativo ||
+          seq !== authSeqRef.current ||
+          photoVersionRef.current !== versaoInicial
+        ) {
+          return;
+        }
+
+        setImgFalhou(false);
+        setPhotoProfile(foto);
+      } catch (error) {
+        console.error("Erro ao buscar foto no banco:", error);
+      }
     };
 
-    const onPerfilUpdate = () => {
+    const onPerfilAtualizado = () => {
+      void atualizarTitulo();
+
+      const atual = usuarioAtualRef.current;
+
+      if (atual) {
+        void carregarFoto(atual.uid, atual.seq);
+      }
+    };
+
+    const onCatalogoAtualizado = () => {
       void atualizarTitulo();
     };
 
-    window.addEventListener(PHOTO_PROFILE_EVENT, onCustomUpdate);
-    window.addEventListener("perfilAtualizado", onPerfilUpdate);
-    window.addEventListener(CATALOGO_UPDATED_EVENT, onPerfilUpdate);
-    window.addEventListener("storage", onPerfilUpdate);
+    void atualizarTitulo();
+
+    window.addEventListener("perfilAtualizado", onPerfilAtualizado);
+    window.addEventListener("catalogoAtualizado", onCatalogoAtualizado);
 
     const unsubscribeAuth = observarUsuario(async (user) => {
+      const seq = ++authSeqRef.current;
+
       if (!user) {
-        localStorage.removeItem("photoProfile");
-        if (!ativo) return;
+        usuarioAtualRef.current = null;
+        if (!ativo || seq !== authSeqRef.current) return;
         setUserEmail("");
         setPhotoProfile(null);
+        setImgFalhou(false);
         setTitulo(TITULO_PADRAO);
         return;
       }
 
-      if (user.email && ativo) {
-        setUserEmail(user.email);
-      }
+      usuarioAtualRef.current = { uid: user.uid, seq };
+      if (user.email) setUserEmail(user.email);
 
-      void atualizarTitulo();
+      const lojaId = await resolverLojaIdEfetivo(user.uid);
+      if (!ativo || seq !== authSeqRef.current) return;
 
-      const localPhoto = normalizarFoto(localStorage.getItem("photoProfile"));
-
-      if (localPhoto) {
-        if (ativo) setPhotoProfile(localPhoto);
-        return;
-      }
-
-      try {
-        const fotoBanco = normalizarFoto(
-          await buscarFotoPerfilCliente(user.uid),
-        );
-
-        if (!ativo) return;
-
-        if (fotoBanco) {
-          localStorage.setItem("photoProfile", fotoBanco);
-          setPhotoProfile(fotoBanco);
-        } else {
-          setPhotoProfile(null);
-        }
-      } catch (error) {
-        console.error("Erro ao buscar foto no banco:", error);
-        if (ativo) setPhotoProfile(null);
-      }
+      void atualizarTitulo(lojaId);
+      await carregarFoto(user.uid, seq);
     });
 
     return () => {
       ativo = false;
       cleanupDashboard?.();
       unsubscribeAuth();
-
-      window.removeEventListener(PHOTO_PROFILE_EVENT, onCustomUpdate);
-      window.removeEventListener("perfilAtualizado", onPerfilUpdate);
-      window.removeEventListener(CATALOGO_UPDATED_EVENT, onPerfilUpdate);
-      window.removeEventListener("storage", onPerfilUpdate);
+      window.removeEventListener("perfilAtualizado", onPerfilAtualizado);
+      window.removeEventListener("catalogoAtualizado", onCatalogoAtualizado);
     };
   }, []);
 
+  const srcAvatar = !imgFalhou && photoProfile ? photoProfile : LOGO_PADRAO;
+
   return (
-    <header
-      className="
-        flex
-        justify-between
-        items-center
-        py-4
-        mb-4
-        max-[850px]:gap-4
-      "
-    >
-      <ProfileOpt onPhotoChange={(url) => setPhotoProfile(normalizarFoto(url))}>
+    <header className="flex justify-between items-center py-4 mb-4 max-[850px]:gap-4">
+      <ProfileOpt onPhotoChange={definirFoto}>
         <div className="flex gap-4 items-center justify-center cursor-pointer transition-shadow duration-300 hover:shadow-lg p-6 px-4 border border-white hover:border-gray-200 rounded-lg">
           <div className="flex w-16 h-16 rounded-full overflow-hidden items-center justify-center bg-gray-100 text-lg font-semibold text-gray-700">
-            {photoProfile ? (
-              <img
-                src={photoProfile}
-                alt="Foto de perfil"
-                className="w-full h-full object-cover"
-                onError={() => {
-                  localStorage.removeItem("photoProfile");
-                  setPhotoProfile(null);
-                }}
-              />
-            ) : (
-              <img
-                src={"/logo-pag-list.jpg"}
-                alt="Foto de perfil"
-                className="w-full h-full object-cover"
-                onError={() => {
-                  localStorage.removeItem("photoProfile");
-                  setPhotoProfile(null);
-                }}
-              />
-            )}
+            <img
+              src={srcAvatar}
+              alt="Foto de perfil"
+              className="w-full h-full object-cover"
+              onError={() => photoProfile && setImgFalhou(true)}
+            />
           </div>
 
           <div className="text-left flex flex-col">
             <h1 className="m-0 text-[20px] font-bold">{titulo}</h1>
-
             <p className="text-[14px] text-slate-500">
-              {userEmail ? userEmail : "Gerencie produtos e pedidos"}
+              {userEmail || "Gerencie produtos e pedidos"}
             </p>
           </div>
         </div>
@@ -205,20 +233,8 @@ export default function HeaderDashboard({
       <div className="hidden min-[601px]:flex flex-col items-end gap-1.5">
         <button
           type="button"
-          onClick={logoutEvent}
-          className="
-            border
-            border-black
-            text-black-950
-            rounded-[10px]
-            px-8
-            py-3
-            cursor-pointer
-            transition-colors
-            duration-300
-            hover:bg-black
-            hover:text-white
-          "
+          onClick={handleLogout}
+          className={LOGOUT_BTN_CLASS}
         >
           Sair
         </button>
@@ -227,76 +243,27 @@ export default function HeaderDashboard({
       {/* Mobile */}
       <div className="flex min-[601px]:hidden items-center">
         <nav
-          className={`
-            fixed
-            inset-0
-            z-10
-            h-screen
-            w-screen
-            bg-[#e3e4f0]
-            flex
-            flex-col
-            justify-center
-            items-center
-            gap-8
-            transition-opacity
-            duration-300
-            ${menuOpen ? "opacity-100" : "pointer-events-none opacity-0"}
-          `}
+          className={`fixed inset-0 z-10 h-screen w-screen bg-[#e3e4f0] flex flex-col justify-center items-center gap-8 transition-opacity duration-300 ${
+            menuOpen ? "opacity-100" : "pointer-events-none opacity-0"
+          }`}
         >
           <p id="authStatus" className="text-white text-sm" />
 
-          <a
-            href="/dashboard"
-            onClick={() => setMenuOpen(false)}
-            className="text-2xl hover:underline hover:font-bold transition duration-200"
-          >
-            Pedidos
-          </a>
-
-          <a
-            href="/dashboard/produtos"
-            onClick={() => setMenuOpen(false)}
-            className="text-2xl hover:underline hover:font-bold transition duration-200"
-          >
-            Produtos
-          </a>
-
-          <a
-            href="/dashboard/novo-produto"
-            onClick={() => setMenuOpen(false)}
-            className="text-2xl hover:underline hover:font-bold transition duration-200"
-          >
-            Novo produto
-          </a>
-
-          <a
-            href="/dashboard/qrcode"
-            onClick={() => setMenuOpen(false)}
-            className="text-2xl hover:underline hover:font-bold transition duration-200"
-          >
-            Qrcode cliente
-          </a>
+          {NAV_LINKS.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              onClick={() => setMenuOpen(false)}
+              className="text-2xl hover:underline hover:font-bold transition duration-200"
+            >
+              {item.label}
+            </a>
+          ))}
 
           <button
             type="button"
-            onClick={async () => {
-              setMenuOpen(false);
-              await logoutEvent();
-            }}
-            className="
-              border
-              border-black
-              text-black-950
-              rounded-[10px]
-              px-8
-              py-3
-              cursor-pointer
-              transition-colors
-              duration-300
-              hover:bg-black
-              hover:text-white
-            "
+            onClick={handleLogout}
+            className={LOGOUT_BTN_CLASS}
           >
             Sair
           </button>
@@ -307,52 +274,24 @@ export default function HeaderDashboard({
           aria-label="Abrir ou fechar menu"
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen((prev) => !prev)}
-          className={`
-            flex
-            w-10
-            h-8
-            flex-col
-            gap-2
-            cursor-pointer
-            items-center
-            justify-center
-            z-20
-            transition-transform
-            hover:scale-[1.1]
-            ${menuOpen ? "fixed right-4 top-6" : ""}
-          `}
+          className={`flex w-10 h-8 flex-col gap-2 cursor-pointer items-center justify-center z-20 transition-transform hover:scale-[1.1] ${
+            menuOpen ? "fixed right-4 top-6" : ""
+          }`}
         >
           <span
-            className={`
-              w-full
-              h-0.5
-              bg-[#292929]
-              transition-transform
-              duration-300
-              ${menuOpen ? "translate-y-2.5 rotate-45 bg-black" : ""}
-            `}
+            className={`w-full h-0.5 bg-[#292929] transition-transform duration-300 ${
+              menuOpen ? "translate-y-2.5 rotate-45 bg-black" : ""
+            }`}
           />
-
           <span
-            className={`
-              w-full
-              h-0.5
-              bg-black
-              transition-opacity
-              duration-300
-              ${menuOpen ? "opacity-0" : ""}
-            `}
+            className={`w-full h-0.5 bg-black transition-opacity duration-300 ${
+              menuOpen ? "opacity-0" : ""
+            }`}
           />
-
           <span
-            className={`
-              w-full
-              h-0.5
-              bg-black
-              transition-transform
-              duration-300
-              ${menuOpen ? "-translate-y-2.5 -rotate-45 bg-black" : ""}
-            `}
+            className={`w-full h-0.5 bg-black transition-transform duration-300 ${
+              menuOpen ? "-translate-y-2.5 -rotate-45 bg-black" : ""
+            }`}
           />
         </button>
       </div>

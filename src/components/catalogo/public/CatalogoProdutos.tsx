@@ -138,6 +138,23 @@ export default function CatalogoProdutos({
     () => configInicial ?? { ...CATALOGO_PADRAO },
   );
   const timerAvisoRef = useRef<number | null>(null);
+  const configInicialRef = useRef(configInicial);
+  configInicialRef.current = configInicial;
+
+  const lojaIdEfetivo = useMemo(() => {
+    const direto = lojaId?.trim();
+    if (direto) return direto;
+    if (typeof window === "undefined") return "";
+    try {
+      return window.localStorage.getItem("lojaId")?.trim() || "";
+    } catch {
+      return "";
+    }
+  }, [lojaId]);
+
+  const hrefCarrinho = lojaIdEfetivo
+    ? `/catalogo/${encodeURIComponent(lojaIdEfetivo)}/carrinho`
+    : "#";
 
   useEffect(() => {
     setMontado(true);
@@ -195,29 +212,49 @@ export default function CatalogoProdutos({
   }, []);
 
   useEffect(() => {
-    const cache = configInicial ?? lerCacheCatalogo(lojaId);
+    if (!lojaIdEfetivo) {
+      if (configInicialRef.current) {
+        setConfig(configInicialRef.current);
+      }
+      return;
+    }
+
+    const cache = lerCacheCatalogo(lojaIdEfetivo) ?? configInicialRef.current;
     if (cache) {
       setConfig(cache);
     }
 
-    const cancelar = ouvirConfigCatalogo(lojaId, (novaConfig) => {
+    const cancelar = ouvirConfigCatalogo(lojaIdEfetivo, (novaConfig) => {
       setConfig(novaConfig);
     });
 
     return () => {
       cancelar();
     };
-  }, [lojaId, configInicial]);
+  }, [lojaIdEfetivo]);
+
+  const horarioEfetivo = horarioAtendimento ?? config.horarioAtendimento;
 
   const statusLoja = useMemo(() => {
-    if (!montado || !agora || !horarioAtendimento) {
+    if (!montado || !agora) {
       return { aberta: true, resumo: "" };
     }
-    return avaliarStatusLoja(agora, horarioAtendimento);
-  }, [montado, agora, horarioAtendimento]);
+    if (config.fechadoManualmente) {
+      return {
+        aberta: false,
+        resumo: "Fechada temporariamente pela loja",
+      };
+    }
+    if (!horarioEfetivo) {
+      return { aberta: true, resumo: "" };
+    }
+    return avaliarStatusLoja(agora, horarioEfetivo);
+  }, [montado, agora, config.fechadoManualmente, horarioEfetivo]);
 
   const lojaFechada =
-    montado && Boolean(horarioAtendimento) && !statusLoja.aberta;
+    montado &&
+    (config.fechadoManualmente || Boolean(horarioEfetivo)) &&
+    !statusLoja.aberta;
   const estilos = obterEstilosCatalogo(config);
   const corDestaque =
     config.corDestaque?.trim() || CATALOGO_PADRAO.corDestaque || "#2563eb";
@@ -233,7 +270,7 @@ export default function CatalogoProdutos({
       "
     >
       <CatalogoHeader
-        lojaId={lojaId}
+        lojaId={lojaIdEfetivo}
         quantidade={quantidade}
         loja={config.tituloTopo.trim() || loja}
         config={config}
@@ -276,7 +313,7 @@ export default function CatalogoProdutos({
         </div>
 
         <a
-          href={`/catalogo/${lojaId}/carrinho`}
+          href={hrefCarrinho}
           className="
             rounded-xl
             bg-white
@@ -345,7 +382,7 @@ export default function CatalogoProdutos({
 
             {quantidade > 0 && (
               <a
-                href={`/catalogo/${lojaId}/carrinho`}
+                href={hrefCarrinho}
                 style={{
                   borderColor: corDestaque,
                   color: corDestaque,
@@ -412,7 +449,7 @@ export default function CatalogoProdutos({
               <CategoriaCard
                 key={produto.id}
                 produto={produto}
-                lojaId={lojaId}
+                lojaId={lojaIdEfetivo}
                 config={config}
               />
             ))}

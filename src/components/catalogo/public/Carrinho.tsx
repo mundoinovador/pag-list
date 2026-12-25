@@ -158,10 +158,9 @@ export default function Carrinho({
 
     async function carregarTempos() {
       try {
-        const snap = await getDocs(
-          collection(db, "clientes", lojaId, "produtos"),
-        );
+        const snap = await getDocs(collection(db, "lojas", lojaId, "produtos"));
         if (!ativo) return;
+
         const porId: Record<string, number> = {};
         const porNome: Record<string, number> = {};
         for (const d of snap.docs) {
@@ -197,7 +196,7 @@ export default function Carrinho({
 
     const cancelarPedidos = ouvirPedidosCliente((lista) => {
       setPedidos(lista);
-    });
+    }, lojaId);
 
     return () => {
       window.removeEventListener("carrinhoAtualizado", atualizarCarrinho);
@@ -240,26 +239,36 @@ export default function Carrinho({
       }
 
       try {
-        const snap = await getDoc(doc(db, "lojas", lojaId));
+        const [perfilSnap, lojaSnap] = await Promise.all([
+          getDoc(doc(db, "lojas", lojaId, "perfil", "geral")),
+          getDoc(doc(db, "lojas", lojaId)),
+        ]);
         if (!ativo) return;
-        if (snap.exists()) {
-          const data = snap.data();
-          setConfigWhatsapp({
-            nomeLoja:
-              typeof data.nome === "string"
-                ? data.nome
+
+        const perfilData = perfilSnap.exists() ? perfilSnap.data() : {};
+        const lojaData = lojaSnap.exists() ? lojaSnap.data() : {};
+
+        setConfigWhatsapp({
+          nomeLoja:
+            typeof perfilData.nomeLoja === "string"
+              ? perfilData.nomeLoja
+              : typeof lojaData.nome === "string"
+                ? lojaData.nome
                 : (local.nomeLoja ?? ""),
-            whatsapp:
-              typeof data.whatsapp === "string"
-                ? data.whatsapp
+          whatsapp:
+            typeof perfilData.whatsapp === "string"
+              ? perfilData.whatsapp
+              : typeof lojaData.whatsapp === "string"
+                ? lojaData.whatsapp
                 : (local.whatsapp ?? ""),
-            receberPedidosWhatsapp:
-              typeof data.receberPedidosWhatsapp === "boolean"
-                ? data.receberPedidosWhatsapp
+          receberPedidosWhatsapp:
+            typeof perfilData.receberPedidosWhatsapp === "boolean"
+              ? perfilData.receberPedidosWhatsapp
+              : typeof lojaData.receberPedidosWhatsapp === "boolean"
+                ? lojaData.receberPedidosWhatsapp
                 : Boolean(local.receberPedidosWhatsapp),
-          });
-          return;
-        }
+        });
+        return;
       } catch (error) {
         console.error(
           "Erro ao carregar configuração de WhatsApp da loja:",

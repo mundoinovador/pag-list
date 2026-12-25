@@ -3,17 +3,11 @@ import Layout from "@layouts/Layout.astro";
 import CatalogoProdutos from "@components/catalogo/public/CatalogoProdutos";
 
 import {
-  buscarLojaPorEmail,
   listarProdutosPublicos,
+  resolverLojaPublica,
 } from "@lib/products";
 
-const lojaId: string = Astro.params.loja != undefined ? Astro.params.loja : "";
-
-if (!lojaId) {
-  return Astro.redirect("/404")
-}
-
-const loja = await buscarLojaPorEmail(lojaId);
+const loja = await resolverLojaPublica(Astro.params.loja ?? "");
 
 if (!loja) {
   return Astro.redirect("/404");
@@ -22,11 +16,10 @@ if (!loja) {
 const produtos = await listarProdutosPublicos(loja.id);
 ---
 
-
 <Layout>
   <CatalogoProdutos
     loja={loja.nome}
-    lojaId={lojaId}
+    lojaId={loja.id}
     produtos={produtos}
     client:load
   />

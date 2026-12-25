@@ -16,8 +16,6 @@ export default function Login(): ReactNode {
 
       if (!autorizado) {
         await logout();
-
-        alert("Usuário sem permissão");
         return;
       }
 

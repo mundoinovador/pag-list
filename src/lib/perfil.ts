@@ -5,6 +5,7 @@ import {
   setDoc,
   type DocumentData,
 } from "firebase/firestore";
+import { resolverLojaIdUsuario } from "@lib/auth";
 import { auth, db } from "@lib/firebase";
 
 export interface HorarioDia {
@@ -149,6 +150,16 @@ export function normalizarPerfil(
   };
 }
 
+function mapearDocPerfil(data: DocumentData): PerfilConfigData {
+  return normalizarPerfil({
+    nome: data.nome ?? data.displayName ?? "",
+    nomeLoja: data.nomeLoja ?? data.nome ?? "",
+    whatsapp: data.whatsapp ?? "",
+    receberPedidosWhatsapp: data.receberPedidosWhatsapp,
+    horarios: data.horarios ?? data.horarioFuncionamento,
+  });
+}
+
 // --- Cache local ---
 
 export function carregarPerfilLocalStorage(): PerfilConfigData {
@@ -183,20 +194,35 @@ export async function buscarPerfilUsuario(
   uid?: string,
 ): Promise<PerfilConfigData> {
   const alvoUid = (uid ?? auth.currentUser?.uid ?? "").trim();
+  const lojaId =
+    lerStorage(STORAGE_KEYS.lojaId)?.trim() ||
+    (alvoUid ? await resolverLojaIdUsuario(alvoUid) : "");
+
+  if (lojaId) {
+    const perfilSnap = await getDoc(
+      doc(db, "lojas", lojaId, "perfil", "geral"),
+    );
+    if (perfilSnap.exists()) {
+      const perfil = mapearDocPerfil(perfilSnap.data());
+      salvarPerfilLocalStorage(perfil);
+      return perfil;
+    }
+
+    const lojaSnap = await getDoc(doc(db, "lojas", lojaId));
+    if (lojaSnap.exists()) {
+      const perfil = mapearDocPerfil(lojaSnap.data());
+      salvarPerfilLocalStorage(perfil);
+      return perfil;
+    }
+  }
+
   if (!alvoUid) return carregarPerfilLocalStorage();
 
-  const snap = await getDoc(doc(db, "clientes", alvoUid));
-  if (!snap.exists()) return carregarPerfilLocalStorage();
+  // Fallback único para contas antigas antes da migração
+  const clienteSnap = await getDoc(doc(db, "clientes", alvoUid));
+  if (!clienteSnap.exists()) return carregarPerfilLocalStorage();
 
-  const data = snap.data();
-  const perfil = normalizarPerfil({
-    nome: data.nome ?? data.displayName ?? "",
-    nomeLoja: data.nomeLoja ?? "",
-    whatsapp: data.whatsapp ?? "",
-    receberPedidosWhatsapp: data.receberPedidosWhatsapp,
-    horarios: data.horarios ?? data.horarioFuncionamento,
-  });
-
+  const perfil = mapearDocPerfil(clienteSnap.data());
   salvarPerfilLocalStorage(perfil);
   return perfil;
 }
@@ -213,25 +239,17 @@ export async function salvarPerfilUsuario(
     whatsapp: dados.whatsapp.trim(),
   });
 
-  await setDoc(
-    doc(db, "clientes", user.uid),
-    {
-      nome: payload.nome,
-      nomeLoja: payload.nomeLoja,
-      whatsapp: payload.whatsapp,
-      receberPedidosWhatsapp: payload.receberPedidosWhatsapp,
-      horarios: payload.horarios,
-      atualizadoEm: serverTimestamp(),
-    },
-    { merge: true },
-  );
+  const idLoja =
+    (lojaId ?? lerStorage(STORAGE_KEYS.lojaId) ?? "").trim() ||
+    (await resolverLojaIdUsuario(user.uid)) ||
+    user.uid;
 
-  const idLoja = (lojaId ?? lerStorage(STORAGE_KEYS.lojaId) ?? "").trim();
-  if (idLoja) {
-    await setDoc(
-      doc(db, "lojas", idLoja),
+  await Promise.all([
+    setDoc(
+      doc(db, "lojas", idLoja, "perfil", "geral"),
       {
-        nome: payload.nomeLoja || payload.nome || "Catálogo",
+        nome: payload.nome,
+        nomeLoja: payload.nomeLoja,
         whatsapp: payload.whatsapp,
         receberPedidosWhatsapp: payload.receberPedidosWhatsapp,
         horarios: payload.horarios,
@@ -239,9 +257,21 @@ export async function salvarPerfilUsuario(
         atualizadoPor: user.uid,
       },
       { merge: true },
-    );
-  }
+    ),
+    setDoc(
+      doc(db, "lojas", idLoja),
+      {
+        nome: payload.nomeLoja || payload.nome || "Catálogo",
+        whatsapp: payload.whatsapp,
+        receberPedidosWhatsapp: payload.receberPedidosWhatsapp,
+        atualizadoEm: serverTimestamp(),
+        atualizadoPor: user.uid,
+      },
+      { merge: true },
+    ),
+  ]);
 
+  escreverStorage(STORAGE_KEYS.lojaId, idLoja);
   salvarPerfilLocalStorage(payload);
   return payload;
 }

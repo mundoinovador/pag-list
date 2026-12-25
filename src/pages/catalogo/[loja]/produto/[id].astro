@@ -3,8 +3,8 @@ import Layout from "@layouts/Layout.astro";
 import ProdutoDetalhe from "@components/catalogo/public/ProdutoDetalhe";
 
 import {
-  buscarLojaPorEmail,
   listarProdutosPublicos,
+  resolverLojaPublica,
 } from "@lib/products";
 
 const { loja, id } = Astro.params;
@@ -13,7 +13,7 @@ if (!loja || !id) {
   return Astro.redirect("/404");
 }
 
-const lojaEncontrada = await buscarLojaPorEmail(loja);
+const lojaEncontrada = await resolverLojaPublica(loja);
 
 if (!lojaEncontrada) {
   return Astro.redirect("/404");
@@ -32,7 +32,7 @@ if (!produto) {
   <ProdutoDetalhe
     produto={produto}
     loja={lojaEncontrada.nome}
-    lojaId={loja}
+    lojaId={lojaEncontrada.id}
     client:load
   />
 </Layout>

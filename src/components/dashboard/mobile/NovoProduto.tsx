@@ -2,6 +2,11 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
 import { salvarProduto } from "@lib/products";
 
+function lerLojaId(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.localStorage.getItem("lojaId")?.trim() || undefined;
+}
+
 export default function NovoProduto() {
   const [nome, setNome] = useState("");
   const [preco, setPreco] = useState("");
@@ -9,10 +14,16 @@ export default function NovoProduto() {
   const [tempoPreparo, setTempoPreparo] = useState("");
   const [imagem, setImagem] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    tipo: "ok" | "erro";
+    texto: string;
+  } | null>(null);
+
   const previewRef = useRef<string | null>(null);
 
   function definirPreview(novaUrl: string | null) {
-    if (previewRef.current && previewRef.current.startsWith("blob:")) {
+    if (previewRef.current?.startsWith("blob:")) {
       URL.revokeObjectURL(previewRef.current);
     }
     previewRef.current = novaUrl;
@@ -35,26 +46,49 @@ export default function NovoProduto() {
 
   useEffect(() => {
     return () => {
-      if (previewRef.current && previewRef.current.startsWith("blob:")) {
+      if (previewRef.current?.startsWith("blob:")) {
         URL.revokeObjectURL(previewRef.current);
       }
     };
   }, []);
 
   async function handleSalvar() {
-    try {
-      const minutos = tempoPreparo.trim() ? Number(tempoPreparo) : null;
-      const tempoPreparoMinutos =
-        minutos !== null && Number.isFinite(minutos) && minutos > 0
-          ? Math.round(minutos)
-          : null;
+    if (salvando) return;
 
+    setFeedback(null);
+
+    if (!nome.trim() || !preco.trim()) {
+      setFeedback({
+        tipo: "erro",
+        texto: "Preencha nome e preço do produto.",
+      });
+      return;
+    }
+
+    const lojaId = lerLojaId();
+    if (!lojaId) {
+      setFeedback({
+        tipo: "erro",
+        texto: "Loja não identificada. Faça login novamente.",
+      });
+      return;
+    }
+
+    const minutos = tempoPreparo.trim() ? Number(tempoPreparo) : null;
+    const tempoPreparoMinutos =
+      minutos !== null && Number.isFinite(minutos) && minutos > 0
+        ? Math.round(minutos)
+        : null;
+
+    try {
+      setSalvando(true);
       await salvarProduto({
         nome,
         preco,
         descricao,
         imagem,
         tempoPreparoMinutos,
+        lojaId,
       });
 
       setNome("");
@@ -63,8 +97,16 @@ export default function NovoProduto() {
       setTempoPreparo("");
       setImagem(null);
       definirPreview(null);
+      setFeedback({ tipo: "ok", texto: "Produto salvo com sucesso." });
     } catch (error) {
       console.error(error);
+      setFeedback({
+        tipo: "erro",
+        texto:
+          error instanceof Error ? error.message : "Erro ao salvar produto.",
+      });
+    } finally {
+      setSalvando(false);
     }
   }
 
@@ -169,12 +211,23 @@ export default function NovoProduto() {
           onChange={handleImagem}
         />
 
+        {feedback && (
+          <p
+            className={`text-sm ${
+              feedback.tipo === "ok" ? "text-emerald-700" : "text-red-600"
+            }`}
+          >
+            {feedback.texto}
+          </p>
+        )}
+
         <button
           type="button"
-          onClick={handleSalvar}
-          className="w-full border border-[#cbced3] rounded-[10px] bg-blue-600 text-white p-3.25 cursor-pointer"
+          disabled={salvando}
+          onClick={() => void handleSalvar()}
+          className="w-full border border-[#cbced3] rounded-[10px] bg-blue-600 text-white p-3.25 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          Salvar produto
+          {salvando ? "Salvando..." : "Salvar produto"}
         </button>
       </form>
     </section>

@@ -2,7 +2,7 @@ import {
   collection,
   onSnapshot,
   query,
-  orderBy,
+  where,
   doc,
   updateDoc,
   setDoc,
@@ -228,6 +228,23 @@ function resolverNumeroPedidoExibicao(valor: unknown, docId: string): string {
   return doId ?? "----";
 }
 
+function criadoEmParaMillis(valor: unknown): number {
+  if (!valor) return 0;
+  if (typeof valor === "number") return valor;
+  if (typeof valor === "string") {
+    const parsed = Date.parse(valor);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (
+    typeof valor === "object" &&
+    "toMillis" in valor &&
+    typeof valor.toMillis === "function"
+  ) {
+    return valor.toMillis();
+  }
+  return 0;
+}
+
 export async function enviarPedido(pedido: PedidoPayload) {
   if (!pedido.lojaId || !pedido.clienteId) {
     throw new Error("Pedido precisa de lojaId e clienteId.");
@@ -257,12 +274,8 @@ export async function enviarPedido(pedido: PedidoPayload) {
     criadoEm: new Date(agoraMs).toISOString(),
   };
 
-  const lojaId = pedidoBase.lojaId ?? "";
-  const clienteId = pedidoBase.clienteId ?? "";
-
-  if (!lojaId || !clienteId) {
-    throw new Error("Pedido precisa de lojaId e clienteId.");
-  }
+  const lojaId = pedidoBase.lojaId.trim();
+  const clienteId = pedidoBase.clienteId.trim();
 
   async function tentativa(numero: number): Promise<Response> {
     const controller = new AbortController();
@@ -274,13 +287,10 @@ export async function enviarPedido(pedido: PedidoPayload) {
     try {
       const resposta = await fetch(API_URL, {
         method: "POST",
-
         headers: {
           "Content-Type": "application/json",
         },
-
         body: JSON.stringify(pedidoBase),
-
         signal: controller.signal,
       });
 
@@ -342,13 +352,7 @@ export async function enviarPedido(pedido: PedidoPayload) {
     criadoEm: serverTimestamp(),
   };
 
-  await Promise.all([
-    setDoc(doc(db, "lojas", lojaId, "pedidos", pedidoId), pedidoFirestore),
-    setDoc(
-      doc(db, "clientes", clienteId, "pedidos", pedidoId),
-      pedidoFirestore,
-    ),
-  ]);
+  await setDoc(doc(db, "lojas", lojaId, "pedidos", pedidoId), pedidoFirestore);
 
   return pedidoPersistido;
 }
@@ -388,21 +392,20 @@ function normalizarStatus(valor: unknown): PedidoCliente["status"] {
 
 export function ouvirPedidosCliente(
   callback: (pedidos: PedidoCliente[]) => void,
+  lojaIdFiltro?: string,
 ): Unsubscribe {
-  let pararFirestore: Unsubscribe = () => {};
-
   const clienteId = obterOuCriarClienteId();
+  const lojaAlvo = lojaIdFiltro?.trim() || "";
 
-  if (!clienteId) {
+  if (!clienteId || !lojaAlvo) {
     callback([]);
-
     return () => {};
   }
 
-  const referencia = collection(db, "clientes", clienteId, "pedidos");
-  const consulta = query(referencia, orderBy("criadoEm", "desc"));
+  const referencia = collection(db, "lojas", lojaAlvo, "pedidos");
+  const consulta = query(referencia, where("clienteId", "==", clienteId));
 
-  pararFirestore = onSnapshot(
+  return onSnapshot(
     consulta,
     (snapshot) => {
       const pedidos = snapshot.docs
@@ -415,7 +418,7 @@ export function ouvirPedidosCliente(
               data.numeroPedido,
               docSnap.id,
             ),
-            lojaId: String(data.lojaId ?? ""),
+            lojaId: String(data.lojaId ?? lojaAlvo),
             clienteId: String(data.clienteId ?? clienteId),
             cliente: String(data.cliente ?? "Cliente do catálogo"),
             status: normalizarStatus(data.status),
@@ -431,7 +434,11 @@ export function ouvirPedidosCliente(
             criadoEm: data.criadoEm ?? null,
           } satisfies PedidoCliente;
         })
-        .filter((pedido) => pedido.status !== "pago");
+        .filter((pedido) => pedido.status !== "pago")
+        .sort(
+          (a, b) =>
+            criadoEmParaMillis(b.criadoEm) - criadoEmParaMillis(a.criadoEm),
+        );
 
       callback(pedidos);
     },
@@ -440,10 +447,6 @@ export function ouvirPedidosCliente(
       callback([]);
     },
   );
-
-  return () => {
-    pararFirestore();
-  };
 }
 
 /* ===========================
@@ -451,22 +454,18 @@ export function ouvirPedidosCliente(
 =========================== */
 
 export async function atualizarStatusPedidoCliente(
-  clienteId: string,
+  lojaId: string,
   pedidoId: string,
   status: "pronto" | "pago",
 ) {
-  const referenciaCliente = doc(db, "clientes", clienteId, "pedidos", pedidoId);
-  const snapshot = await getDoc(referenciaCliente);
-  const data = snapshot.data();
-  const lojaId = data?.lojaId;
-
-  await updateDoc(referenciaCliente, {
-    status,
-  });
-
-  if (lojaId) {
-    await updateDoc(doc(db, "lojas", lojaId, "pedidos", pedidoId), {
-      status,
-    });
+  const idLoja = lojaId?.trim();
+  if (!idLoja) {
+    throw new Error("lojaId é obrigatório para atualizar o status do pedido.");
   }
+
+  const refPedido = doc(db, "lojas", idLoja, "pedidos", pedidoId);
+  const snapshot = await getDoc(refPedido);
+  if (!snapshot.exists()) return;
+
+  await updateDoc(refPedido, { status });
 }

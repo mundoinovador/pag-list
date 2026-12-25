@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { doc, getDoc } from "firebase/firestore";
+import { resolverLojaIdUsuario } from "@lib/auth";
+import { auth, db } from "@lib/firebase";
 import {
   buscarConfigCatalogo,
   CATALOGO_PADRAO,
@@ -7,79 +10,175 @@ import {
 } from "@lib/catalogo";
 
 const STORAGE_KEY_CATALOGO = "catalogoConfig";
-const STORAGE_KEY_PHOTO_PROFILE = "photoProfile";
 const REGEX_HEX = /^#[0-9A-Fa-f]{6}$/;
 
-function lerPhotoProfileLocalStorage(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return (localStorage.getItem(STORAGE_KEY_PHOTO_PROFILE) ?? "").trim();
-  } catch {
-    return "";
-  }
+export interface ScreenCatalogoProps {
+  configExterna?: Partial<CatalogoConfigData> | null;
+  onConfigChange?: (config: CatalogoConfigData) => void;
+  onSalvo?: (config: CatalogoConfigData) => void;
 }
 
-function carregarCatalogoLocalStorage(): CatalogoConfigData {
-  const raw = localStorage.getItem(STORAGE_KEY_CATALOGO);
-  if (!raw) {
-    return { ...CATALOGO_PADRAO, exibirLogo: true };
+const normalizarFoto = (valor?: string | null): string => {
+  const limpa = valor?.trim();
+  return !limpa || limpa === "null" || limpa === "undefined" ? "" : limpa;
+};
+
+const comCacheBust = (url: string, tag?: number): string => {
+  if (!url || url.startsWith("blob:") || url.startsWith("data:")) return url;
+  if (!tag) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${tag}`;
+};
+
+async function obterLojaId(): Promise<string> {
+  try {
+    const local = localStorage.getItem("lojaId")?.trim();
+    if (local) return local;
+  } catch {
+    // Ignora falhas de acesso ao storage
   }
 
+  const uid = auth.currentUser?.uid;
+  if (!uid) return "";
+
   try {
+    const id = await resolverLojaIdUsuario(uid);
+    if (id) return id;
+  } catch {
+    // Fallback para uid caso a consulta falhe
+  }
+
+  return uid;
+}
+
+async function buscarLogoLoja(lojaId: string): Promise<string> {
+  const snap = await getDoc(doc(db, "lojas", lojaId, "perfil", "geral"));
+  if (!snap.exists()) return "";
+  const data = snap.data() as {
+    imagem?: unknown;
+    atualizadoEm?: { toMillis?: () => number };
+  };
+  return comCacheBust(
+    normalizarFoto(typeof data.imagem === "string" ? data.imagem : ""),
+    data.atualizadoEm?.toMillis?.(),
+  );
+}
+
+function normalizarCatalogo(
+  parcial?: Partial<CatalogoConfigData> | null,
+  base: CatalogoConfigData = CATALOGO_PADRAO,
+): CatalogoConfigData {
+  const colunas = parcial?.colunasDesktop ?? base.colunasDesktop;
+  return {
+    ...base,
+    ...parcial,
+    exibirLogo: parcial?.exibirLogo ?? base.exibirLogo ?? true,
+    colunasDesktop:
+      colunas === "2" || colunas === "3" || colunas === "4"
+        ? colunas
+        : CATALOGO_PADRAO.colunasDesktop,
+  };
+}
+
+function lerCacheCatalogo(): CatalogoConfigData {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_CATALOGO);
+    if (!raw) return { ...CATALOGO_PADRAO, exibirLogo: true };
     const parsed = JSON.parse(raw) as Partial<CatalogoConfigData>;
-    return {
-      ...CATALOGO_PADRAO,
-      ...parsed,
-      exibirLogo: parsed.exibirLogo ?? true,
-      colunasDesktop:
-        parsed.colunasDesktop === "2" ||
-        parsed.colunasDesktop === "3" ||
-        parsed.colunasDesktop === "4"
-          ? parsed.colunasDesktop
-          : CATALOGO_PADRAO.colunasDesktop,
-    };
+    return normalizarCatalogo(parsed, { ...CATALOGO_PADRAO, exibirLogo: true });
   } catch {
     return { ...CATALOGO_PADRAO, exibirLogo: true };
   }
 }
 
-function salvarCatalogoLocalStorage(dados: CatalogoConfigData): void {
-  localStorage.setItem(STORAGE_KEY_CATALOGO, JSON.stringify(dados));
+function salvarCacheCatalogo(dados: CatalogoConfigData): void {
+  try {
+    localStorage.setItem(STORAGE_KEY_CATALOGO, JSON.stringify(dados));
+  } catch {
+    // Ignora falhas de escrita
+  }
 }
 
-export default function ScreenCatalogo(): ReactNode {
-  const [form, setForm] = useState<CatalogoConfigData>(CATALOGO_PADRAO);
-  const [lojaId, setLojaId] = useState<string>("");
-  const [photoProfile, setPhotoProfile] = useState<string>("");
+export default function ScreenCatalogo({
+  configExterna,
+  onConfigChange,
+  onSalvo,
+}: ScreenCatalogoProps): ReactNode {
+  const [form, setForm] = useState<CatalogoConfigData>(lerCacheCatalogo);
+  const [lojaId, setLojaId] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
   const [erroLogo, setErroLogo] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
-    const id = localStorage.getItem("lojaId") ?? "";
-    setLojaId(id);
-    setPhotoProfile(lerPhotoProfileLocalStorage());
-    setForm(carregarCatalogoLocalStorage());
+    let ativo = true;
 
-    if (!id) return;
+    async function sincronizar() {
+      const id = await obterLojaId();
+      if (!ativo || !id) return;
+      setLojaId(id);
 
-    void buscarConfigCatalogo(id)
-      .then((dadosBanco) => {
-        setForm((prev) => {
-          const mesclado: CatalogoConfigData = {
-            ...dadosBanco,
-            exibirLogo: dadosBanco.exibirLogo ?? prev.exibirLogo ?? true,
-          };
-          salvarCatalogoLocalStorage(mesclado);
-          return mesclado;
+      try {
+        const [dadosBanco, logoBanco] = await Promise.all([
+          buscarConfigCatalogo(id),
+          buscarLogoLoja(id),
+        ]);
+        if (!ativo) return;
+
+        const mesclado = normalizarCatalogo(dadosBanco, {
+          ...CATALOGO_PADRAO,
+          exibirLogo: true,
         });
-      })
-      .catch((error) => {
-        console.error("Erro ao buscar configuração do catálogo:", error);
-      });
-  }, []);
+        setForm(mesclado);
+        salvarCacheCatalogo(mesclado);
+        setErroLogo(false);
+        setLogoUrl(logoBanco || dadosBanco.logoUrl || "");
+      } catch (error) {
+        console.error("Erro ao carregar configuração do catálogo:", error);
+      }
+    }
 
-  const mostrarLogoNoCabecalho =
-    (form.exibirLogo ?? true) && Boolean(photoProfile) && !erroLogo;
+    const onPerfilAtualizado = () => {
+      if (!lojaId) return;
+      void buscarLogoLoja(lojaId).then((url) => {
+        if (!ativo) return;
+        setErroLogo(false);
+        setLogoUrl(url);
+      });
+    };
+
+    const onAplicarExterno = (event: Event) => {
+      const detalhe = (event as CustomEvent<Partial<CatalogoConfigData> | null>)
+        .detail;
+      if (!detalhe || !ativo) return;
+      setErroLogo(false);
+      setForm((prev) => {
+        const proximo = normalizarCatalogo(detalhe, prev);
+        salvarCacheCatalogo(proximo);
+        onConfigChange?.(proximo);
+        return proximo;
+      });
+    };
+
+    void sincronizar();
+    window.addEventListener("perfilAtualizado", onPerfilAtualizado);
+    window.addEventListener("aplicarConfigCatalogo", onAplicarExterno);
+    return () => {
+      ativo = false;
+      window.removeEventListener("perfilAtualizado", onPerfilAtualizado);
+      window.removeEventListener("aplicarConfigCatalogo", onAplicarExterno);
+    };
+  }, [lojaId, onConfigChange]);
+
+  useEffect(() => {
+    if (!configExterna) return;
+    setErroLogo(false);
+    setForm((prev) => {
+      const proximo = normalizarCatalogo(configExterna, prev);
+      salvarCacheCatalogo(proximo);
+      return proximo;
+    });
+  }, [configExterna]);
 
   const validacoes = useMemo(() => {
     const tituloValido = form.tituloTopo.trim().length <= 60;
@@ -117,26 +216,33 @@ export default function ScreenCatalogo(): ReactNode {
   function atualizarCampo<K extends keyof CatalogoConfigData>(
     campo: K,
     valor: CatalogoConfigData[K],
-  ): void {
-    if (campo === "exibirLogo") {
-      setErroLogo(false);
-    }
+  ) {
+    if (campo === "exibirLogo") setErroLogo(false);
     setForm((prev) => {
-      const proximo: CatalogoConfigData = { ...prev, [campo]: valor };
-      salvarCatalogoLocalStorage(proximo);
+      const proximo = normalizarCatalogo({ [campo]: valor }, prev);
+      salvarCacheCatalogo(proximo);
+      onConfigChange?.(proximo);
       return proximo;
     });
   }
 
-  async function handleSalvarBanco(): Promise<void> {
-    if (!lojaId) return;
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!validacoes.formularioValido) return;
 
+    const id = lojaId || (await obterLojaId());
+    if (!id) return;
+
+    setSalvando(true);
     try {
-      setSalvando(true);
-      const salvo = await salvarConfigCatalogo(form, lojaId);
-      setForm(salvo);
-      salvarCatalogoLocalStorage(salvo);
-
+      const salvo = await salvarConfigCatalogo(
+        { ...form, logoUrl: logoUrl || form.logoUrl },
+        id,
+      );
+      const normalizado = normalizarCatalogo(salvo, form);
+      setForm(normalizado);
+      salvarCacheCatalogo(normalizado);
+      onSalvo?.(normalizado);
       window.dispatchEvent(new Event("catalogoAtualizado"));
     } catch (error) {
       console.error("Erro ao salvar configuração do catálogo:", error);
@@ -145,11 +251,8 @@ export default function ScreenCatalogo(): ReactNode {
     }
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    salvarCatalogoLocalStorage(form);
-    void handleSalvarBanco();
-  }
+  const mostrarLogo =
+    (form.exibirLogo ?? true) && Boolean(logoUrl) && !erroLogo;
 
   return (
     <div className="flex flex-col w-full p-6">
@@ -161,7 +264,6 @@ export default function ScreenCatalogo(): ReactNode {
         onSubmit={handleSubmit}
         className="flex flex-col gap-6 w-full overflow-y-auto pr-2 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-gray-400"
       >
-        {/* Categoria: Identidade do catálogo */}
         <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Identidade do catálogo
@@ -178,14 +280,14 @@ export default function ScreenCatalogo(): ReactNode {
           </label>
 
           <div className="flex items-center gap-3.5 rounded-lg border border-gray-200 bg-white p-3">
-            {mostrarLogoNoCabecalho ? (
+            {mostrarLogo && (
               <img
-                src={photoProfile}
+                src={logoUrl}
                 alt={form.tituloTopo.trim() || "Logo do catálogo"}
                 onError={() => setErroLogo(true)}
                 className="h-12 w-12 shrink-0 rounded-full object-cover"
               />
-            ) : null}
+            )}
 
             <div className="min-w-0">
               <p className="truncate text-lg font-semibold text-slate-900">
@@ -243,7 +345,6 @@ export default function ScreenCatalogo(): ReactNode {
           </div>
         </section>
 
-        {/* Categoria: Banner principal */}
         <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Banner principal
@@ -273,11 +374,11 @@ export default function ScreenCatalogo(): ReactNode {
               placeholder="Ex.: Encontre produtos incríveis"
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-gray-500 disabled:opacity-50"
             />
-            {validacoes.bannerTituloErro ? (
+            {validacoes.bannerTituloErro && (
               <span className="text-xs text-red-500">
                 {validacoes.bannerTituloErro}
               </span>
-            ) : null}
+            )}
           </div>
 
           <div className="flex flex-col gap-1">
@@ -299,7 +400,6 @@ export default function ScreenCatalogo(): ReactNode {
           </div>
         </section>
 
-        {/* Categoria: Aparência */}
         <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Aparência
@@ -335,11 +435,11 @@ export default function ScreenCatalogo(): ReactNode {
                   className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-gray-500"
                 />
               </div>
-              {validacoes.corDestaqueErro ? (
+              {validacoes.corDestaqueErro && (
                 <span className="text-xs text-red-500">
                   {validacoes.corDestaqueErro}
                 </span>
-              ) : null}
+              )}
             </div>
 
             <div className="flex flex-col gap-1">
@@ -371,16 +471,15 @@ export default function ScreenCatalogo(): ReactNode {
                   className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-gray-500"
                 />
               </div>
-              {validacoes.corTextoBannerErro ? (
+              {validacoes.corTextoBannerErro && (
                 <span className="text-xs text-red-500">
                   {validacoes.corTextoBannerErro}
                 </span>
-              ) : null}
+              )}
             </div>
           </div>
         </section>
 
-        {/* Categoria: Vitrine e cards */}
         <section className="flex flex-col gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
             Vitrine e cards
