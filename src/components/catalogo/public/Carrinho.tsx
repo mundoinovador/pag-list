@@ -114,6 +114,17 @@ export default function Carrinho({
     receberPedidosWhatsapp: false,
   });
 
+  const lojaIdEfetivo = useMemo(() => {
+    const direto = lojaId?.trim();
+    if (direto) return direto;
+    if (typeof window === "undefined") return "";
+    try {
+      return window.localStorage.getItem("lojaId")?.trim() || "";
+    } catch {
+      return "";
+    }
+  }, [lojaId]);
+
   function atualizarCarrinho() {
     setItens(obterCarrinho());
   }
@@ -153,12 +164,14 @@ export default function Carrinho({
   const podeEnviarWhatsapp = Boolean(whatsappDestino) && itens.length > 0;
 
   useEffect(() => {
-    if (!lojaId) return;
+    if (!lojaIdEfetivo) return;
     let ativo = true;
 
     async function carregarTempos() {
       try {
-        const snap = await getDocs(collection(db, "lojas", lojaId, "produtos"));
+        const snap = await getDocs(
+          collection(db, "lojas", lojaIdEfetivo, "produtos"),
+        );
         if (!ativo) return;
 
         const porId: Record<string, number> = {};
@@ -184,11 +197,11 @@ export default function Carrinho({
     return () => {
       ativo = false;
     };
-  }, [lojaId]);
+  }, [lojaIdEfetivo]);
 
   useEffect(() => {
-    setPrazoLocal(lerPreparoLocal(lojaId));
-  }, [lojaId, pedidos]);
+    setPrazoLocal(lerPreparoLocal(lojaIdEfetivo));
+  }, [lojaIdEfetivo, pedidos]);
 
   useEffect(() => {
     atualizarCarrinho();
@@ -196,13 +209,13 @@ export default function Carrinho({
 
     const cancelarPedidos = ouvirPedidosCliente((lista) => {
       setPedidos(lista);
-    }, lojaId);
+    }, lojaIdEfetivo || undefined);
 
     return () => {
       window.removeEventListener("carrinhoAtualizado", atualizarCarrinho);
       cancelarPedidos();
     };
-  }, [lojaId]);
+  }, [lojaIdEfetivo]);
 
   useEffect(() => {
     const possuiPrazo =
@@ -218,16 +231,17 @@ export default function Carrinho({
   }, [pedidos, prazoLocal]);
 
   useEffect(() => {
-    const cache = configInicial ?? lerCacheCatalogo(lojaId);
+    const cache = configInicial ?? lerCacheCatalogo(lojaIdEfetivo);
     if (cache) setConfigCatalogo(cache);
-    return ouvirConfigCatalogo(lojaId, setConfigCatalogo);
-  }, [lojaId, configInicial]);
+    if (!lojaIdEfetivo) return;
+    return ouvirConfigCatalogo(lojaIdEfetivo, setConfigCatalogo);
+  }, [lojaIdEfetivo, configInicial]);
 
   useEffect(() => {
     let ativo = true;
     async function carregarConfigLoja() {
       const local = lerConfigLocalFallback();
-      if (!lojaId) {
+      if (!lojaIdEfetivo) {
         if (ativo) {
           setConfigWhatsapp({
             nomeLoja: local.nomeLoja ?? "",
@@ -240,8 +254,8 @@ export default function Carrinho({
 
       try {
         const [perfilSnap, lojaSnap] = await Promise.all([
-          getDoc(doc(db, "lojas", lojaId, "perfil", "geral")),
-          getDoc(doc(db, "lojas", lojaId)),
+          getDoc(doc(db, "lojas", lojaIdEfetivo, "perfil", "geral")),
+          getDoc(doc(db, "lojas", lojaIdEfetivo)),
         ]);
         if (!ativo) return;
 
@@ -289,12 +303,14 @@ export default function Carrinho({
     return () => {
       ativo = false;
     };
-  }, [lojaId]);
+  }, [lojaIdEfetivo]);
 
   function validarItensDaLoja(): string | null {
     if (itens.length === 0) return "Seu carrinho está vazio.";
-    if (!lojaId) return "Não foi possível identificar a loja para este pedido.";
-    if (itens.some((item) => item.lojaId && item.lojaId !== lojaId)) {
+    if (!lojaIdEfetivo) {
+      return "Não foi possível identificar a loja para este pedido.";
+    }
+    if (itens.some((item) => item.lojaId && item.lojaId !== lojaIdEfetivo)) {
       return "Seu carrinho possui itens de outra loja. Limpe o carrinho e tente novamente.";
     }
     return null;
@@ -337,7 +353,7 @@ export default function Carrinho({
       const alvoMs = minutos > 0 ? agora + minutos * 60_000 : null;
 
       const resposta = await enviarPedido({
-        lojaId,
+        lojaId: lojaIdEfetivo,
         clienteId: idCliente,
         cliente: clienteNome,
         itens: itens.map((item) => ({
@@ -361,7 +377,7 @@ export default function Carrinho({
         };
         setAgoraMs(agora);
         setPrazoLocal(novoPrazo);
-        salvarPreparoLocal(lojaId, novoPrazo);
+        salvarPreparoLocal(lojaIdEfetivo, novoPrazo);
       }
 
       limparCarrinho();
@@ -404,15 +420,29 @@ export default function Carrinho({
     atualizarCarrinho();
   }
 
+  function statusNormalizado(status: PedidoCliente["status"]): string {
+    return String(status ?? "")
+      .trim()
+      .toLowerCase();
+  }
+
   function textoStatus(status: PedidoCliente["status"]) {
-    if (status === "novo") return "Recebido";
-    if (status === "pronto") return "Pronto para retirada";
+    const s = statusNormalizado(status);
+    if (s === "novo") return "Recebido";
+    if (s === "em_preparo" || s === "preparando" || s === "preparo") {
+      return "Em preparo";
+    }
+    if (s === "pronto") return "Pronto para retirada";
     return "Pago";
   }
 
   function corStatus(status: PedidoCliente["status"]) {
-    if (status === "pronto") return "bg-green-100 text-green-700";
-    if (status === "pago") return "bg-blue-100 text-blue-700";
+    const s = statusNormalizado(status);
+    if (s === "pronto") return "bg-green-100 text-green-700";
+    if (s === "em_preparo" || s === "preparando" || s === "preparo") {
+      return "bg-amber-100 text-amber-700";
+    }
+    if (s === "pago") return "bg-blue-100 text-blue-700";
     return "bg-slate-100 text-slate-700";
   }
 
@@ -453,6 +483,13 @@ export default function Carrinho({
                 const seg = alvo
                   ? segundosRestantes(alvo.alvoMs, agoraMs)
                   : null;
+                const s = statusNormalizado(pedido.status);
+                const mostrarContagem =
+                  seg !== null &&
+                  (s === "novo" ||
+                    s === "em_preparo" ||
+                    s === "preparando" ||
+                    s === "preparo");
 
                 return (
                   <article
@@ -468,7 +505,7 @@ export default function Carrinho({
                       </span>
                     </div>
 
-                    {seg !== null && pedido.status === "novo" && (
+                    {mostrarContagem && (
                       <div
                         role="status"
                         aria-live="polite"
